@@ -8,7 +8,8 @@ import type { ReactNode } from "react";
 import { Film, ImageOff } from "lucide-react";
 
 import type { MediaItem } from "@/lib/api";
-import { openContextMenu } from "@/lib/contextMenu";
+import { myboardDefault } from "@/components/solo/solo";
+import { openContextMenuAsync } from "@/lib/contextMenu";
 import { DeleteShownButton } from "./DeleteShown";
 import { imageMenu, videoMenu } from "./mediaMenus";
 import { OpenExternally } from "./OpenExternally";
@@ -28,7 +29,12 @@ export function UnreadableCard({ item, kind }: { item: MediaItem; kind: "image" 
   return (
     <div
       data-zone={image ? "visionneuse.image-illisible" : "visionneuse.illisible"}
-      onContextMenu={(e) => openContextMenu(e, () => (image ? imageMenu(item, null) : videoMenu(item, null)))}
+      onContextMenu={(e) =>
+        openContextMenuAsync(e, async () => {
+          const mine = await myboardDefault(item);
+          return image ? imageMenu(item, null, mine) : videoMenu(item, null, mine);
+        })
+      }
       className="flex max-w-lg flex-col items-center rounded-xl border border-border bg-card px-8 py-10 text-center"
     >
       <Icon className="h-12 w-12 text-muted-foreground" />

@@ -4,16 +4,20 @@
 // ceux de la visionneuse (lib/shortcuts.ts, touche F du plein écran, Espace). Suppression : pop-in
 // avec sa case (DEL-04), puis le média suivant (VIEW-14). Cartes « illisible dans MyBoard » (VIEW-59, réponse Q32 A du
 // 15/11) : même menu, entrées qui ont besoin de l'image ou de la lecture grisées (`zoom`, `playing` absents).
+// « Ouvrir dans une nouvelle fenêtre » (GEN-34) sous « Copier l'image » (vidéo : sous « Copier le fichier ») ; quand
+// MyBoard est l'application par défaut de ce type de fichier (`mine`), « Ouvrir avec l'application par défaut » s'y
+// déplace. Visionneuse seule (VIEW-61) : grisée ; « Supprimer » d'un fichier hors bibliothèque : corbeille de Windows.
 
 import { deleteEntry } from "@/components/library/DeleteDialog";
+import { newWindowEntry } from "@/components/solo/solo";
 import { canRotate, type MediaItem } from "@/lib/api";
-import type { MenuEntry } from "@/lib/contextMenu";
+import type { MenuEntry, MenuItem } from "@/lib/contextMenu";
 import { VIDEO_SHORTCUTS, VIEWER_SHORTCUTS, ZOOM_SHORTCUTS } from "@/lib/shortcuts";
 import { isSilent, SPEEDS, speedLabel, usePlayer } from "@/stores/player";
 import { useViewer } from "@/stores/viewer";
 import type { GifControls } from "./VideoControls";
 import type { Subtitles } from "./Subtitles";
-import { copyFile, copyGifFrame, copyImage, copyName, copyPath, deleteShown, openFile, revealFile, saveFrame, setWallpaper } from "./mediaActions";
+import { copyFile, copyGifFrame, copyImage, copyName, copyPath, deleteLoose, deleteShown, openFile, revealFile, saveFrame, setWallpaper } from "./mediaActions";
 import { rotateMedia } from "./turns";
 import { printImage } from "./printMedia";
 
@@ -58,21 +62,39 @@ export function rotateEntries(item: MediaItem, shortcuts = true): MenuEntry[] {
   ];
 }
 
-const fileEntries = (item: MediaItem) => ({
-  copy: { label: "Copier le fichier", shortcut: VIEWER_SHORTCUTS.copy.label, run: () => void copyFile(item) },
-  path: { label: "Copier le chemin du fichier", run: () => copyPath(item) },
-  open: { label: "Ouvrir avec l'application par défaut", shortcut: VIEWER_SHORTCUTS.open.label, run: () => openFile(item) },
-  reveal: { label: "Afficher dans l'explorateur de fichiers", shortcut: VIEWER_SHORTCUTS.reveal.label, run: () => revealFile(item) },
-  remove: deleteEntry({ count: 1, name: item.fileName, gone: item.missing }, (deleteFiles) => void deleteShown(item, deleteFiles)),
-});
+/** « Supprimer » d'un fichier hors bibliothèque (visionneuse seule, réponse Q70 B) : corbeille de Windows. */
+export function looseDeleteEntry(item: MediaItem): MenuItem {
+  return {
+    label: "Supprimer…",
+    danger: true,
+    confirm: { title: "Supprimer ce fichier ?", message: `« ${item.fileName} » ira dans la corbeille de Windows.`, danger: true },
+    run: () => void deleteLoose(item),
+  };
+}
+
+const fileEntries = (item: MediaItem, mine: boolean) => {
+  const open: MenuItem = { label: "Ouvrir avec l'application par défaut", shortcut: VIEWER_SHORTCUTS.open.label, run: () => openFile(item) };
+  const newWindow = newWindowEntry(item, mine, open);
+  return {
+    copy: { label: "Copier le fichier", shortcut: VIEWER_SHORTCUTS.copy.label, run: () => void copyFile(item) },
+    path: { label: "Copier le chemin du fichier", run: () => copyPath(item) },
+    // Déplacée sous « Copier l'image » quand MyBoard est l'application par défaut (GEN-34).
+    open: newWindow && mine ? [] : [open],
+    newWindow: newWindow ? [newWindow] : [],
+    reveal: { label: "Afficher dans l'explorateur de fichiers", shortcut: VIEWER_SHORTCUTS.reveal.label, run: () => revealFile(item) },
+    remove:
+      item.id < 0 ? looseDeleteEntry(item) : deleteEntry({ count: 1, name: item.fileName, gone: item.missing }, (deleteFiles) => void deleteShown(item, deleteFiles)),
+  };
+};
 
 /** `zoom` absent : image illisible dans MyBoard (VIEW-59). */
-export function imageMenu(item: MediaItem, zoom: ZoomControls | null): MenuEntry[] {
-  const file = fileEntries(item);
+export function imageMenu(item: MediaItem, zoom: ZoomControls | null, mine = false): MenuEntry[] {
+  const file = fileEntries(item, mine);
   const off = zoom === null;
   return [
     file.copy,
     { label: "Copier l'image", disabled: off, run: () => copyImage(item) },
+    ...file.newWindow,
     "separator",
     fullscreenEntry(),
     zoomEntry(zoom),
@@ -80,7 +102,7 @@ export function imageMenu(item: MediaItem, zoom: ZoomControls | null): MenuEntry
     ...rotateEntries(item),
     "separator",
     file.path,
-    file.open,
+    ...file.open,
     file.reveal,
     { label: "Imprimer", shortcut: VIEWER_SHORTCUTS.print.label, disabled: off, run: () => void printImage(item) },
     {
@@ -116,9 +138,9 @@ function subtitlesEntry(subs: Subtitles | null): MenuEntry {
 export type Playing = { video: HTMLVideoElement; zoom: ZoomControls; subs: Subtitles; gif?: GifControls };
 
 /** Toujours à l'image de la barre de lecture au moment du clic droit. `playing` absent : carte « illisible » (VIEW-59). */
-export function videoMenu(item: MediaItem, playing: Playing | null): MenuEntry[] {
+export function videoMenu(item: MediaItem, playing: Playing | null, mine = false): MenuEntry[] {
   const player = usePlayer.getState();
-  const file = fileEntries(item);
+  const file = fileEntries(item, mine);
   const video = playing?.video;
   const gif = playing?.gif;
   const off = !video;
@@ -143,10 +165,11 @@ export function videoMenu(item: MediaItem, playing: Playing | null): MenuEntry[]
     "separator",
     file.copy,
     ...(gif ? [{ label: "Copier l'image", run: () => copyGifFrame(item, time) }] : []),
+    ...file.newWindow,
     // L'image affichée au moment du clic droit.
     { label: "Enregistrer une capture d'écran…", disabled: off, run: () => saveFrame(item, time) },
     file.path,
-    file.open,
+    ...file.open,
     file.reveal,
     "separator",
     file.remove,

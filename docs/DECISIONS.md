@@ -2232,6 +2232,28 @@ outils de test vivaient dans un dossier temporaire qui change à chaque session,
 - Adresse directe des fichiers (`directUrl`, D-053) suivie de `?v=<empreinte>` : un fichier tourné garde son chemin,
   la fenêtre ne doit pas reprendre l'ancien.
 
+## D-083 — Visionneuse seule et un seul MyBoard par bibliothèque (lot R9, 19/11/2026)
+
+- GEN-34 (réponse Q63 A) : au lancement, avant Tauri, `solo/instance.rs` prend un « mutex nommé » de Windows propre au
+  dossier de la bibliothèque (empreinte du chemin, casse ignorée). Pris : le lancement envoie ses fichiers au 1er par
+  un tube nommé (`\\.\pipe\MyBoard-…`, refusé aux autres ordinateurs), lui permet de passer au premier plan
+  (`AllowSetForegroundWindow`) et s'arrête ; 15 s sans réponse : il continue comme avant.
+- La fenêtre principale n'est plus créée par la configuration (`"create": false`) mais par `solo/windows.rs` : au
+  lancement sans fichier, ou plus tard (2e lancement, « Voir dans la bibliothèque »). Les fenêtres créées pendant la
+  séance le sont hors du fil principal ; leurs sous-classements Windows (plein écran, bordure, Alt + Espace) sont posés
+  sur le fil principal, et elles sont renvoyées vers l'adresse de la page juste après le partage des disques
+  (`direct.rs` : réglage appliqué seulement aux pages chargées après lui ; un simple « recharger » rechargeait la page
+  vide du début). Alt + Espace : l'événement va à la seule fenêtre concernée, écouté par elle seule
+  (`getCurrentWebviewWindow().listen` : `listen` reçoit les événements de toutes les fenêtres).
+- VIEW-61 : visionneuse seule = fenêtre « seule-N », même page React (`SoloApp` choisi d'après le nom de la fenêtre),
+  même composant `Viewer` avec une liste « solo » (`ListBase.solo`, `solo_page`) : les fichiers du dossier, triés par
+  `name_key`. Un fichier de la bibliothèque y garde sa fiche ; les autres reçoivent un numéro NÉGATIF de séance
+  (`solo::REGISTRY`), accepté par `existing_path`, le protocole `media://` (empreinte de séance : chemin, poids, date),
+  `prepare_gif`, la copie d'image, la rotation (`rotate_loose`, sans base) et les sous-titres importés (en mémoire).
+  Tous les disques sont confiés à WebView2 dans ces fenêtres.
+- Application par défaut (GEN-34, 17/11) : `AssocQueryStringW(ASSOCSTR_EXECUTABLE)` pour l'extension ; c'est MyBoard si
+  le programme a le même nom de fichier que celui-ci.
+
 ## D-082 — Rotation écrite 0,5 s après la dernière, copie en mémoire d'un fichier disparu (lot R8, 4e tour, 19/11/2026)
 
 - VIEW-60, retours 60.9 et 60.10 (réponse Q67 A) : `turns.ts` n'écrit plus au relâchement mais 0,5 s après la dernière

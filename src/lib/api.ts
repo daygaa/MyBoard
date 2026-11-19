@@ -446,6 +446,16 @@ export const api = {
   /** Quart de tour (VIEW-60) : écrit dans le fichier (JPEG, TIFF, DNG, MP4, MOV) ou à l'affichage ; fiche à jour. */
   /** `quarters` : quarts de tour dans le sens horaire, 1 à 3 (VIEW-60, retour 60.7 : écrits d'un coup). */
   rotateMedia: (id: number, quarters: number) => invoke<MediaItem>("rotate_media", { id, quarters }),
+  // Visionneuse seule (VIEW-61) : fichiers du dossier (hors bibliothèque : numéros négatifs) ; GEN-34.
+  soloOpen: () => invoke<{ index: number; total: number; item: MediaItem }>("solo_open"),
+  soloPage: (page: number, pageSize: number) => invoke<ListPage>("solo_page", { page, pageSize }),
+  soloRefresh: () => invoke<number>("solo_refresh"),
+  soloDetail: (id: number) => invoke<{ path: string; createdAt: number | null } | null>("solo_detail", { id }),
+  soloDelete: (id: number) => invoke<void>("solo_delete", { id }),
+  soloShowInLibrary: (id: number) => invoke<void>("solo_show_in_library", { id }),
+  takeMediaToShow: () => invoke<MediaItem | null>("take_media_to_show"),
+  openInNewWindow: (id: number) => invoke<void>("open_in_new_window", { id }),
+  defaultIsMyboard: (ext: string) => invoke<boolean>("default_is_myboard", { ext }),
   screenDpi: () => invoke<number | null>("screen_dpi"),
   setViewerFullscreen: (on: boolean) => invoke<void>("set_viewer_fullscreen", { on }),
   setMediaNotes: (id: number, notes: string) => invoke<void>("set_media_notes", { id, notes }),
@@ -545,6 +555,8 @@ export const EVENTS = {
   libraryCheck: "library-check",
   /** Médias passés « fichier introuvable » pendant la séance (VIEW-65) : `[{ id, path }]`. */
   mediaMissing: "media-missing",
+  /** « Voir dans la bibliothèque » depuis une visionneuse seule (VIEW-61, réponse Q71 C) : média à ouvrir. */
+  showMedia: "voir-media",
 } as const;
 
 /** Tailles servies par le protocole `thumb://` : 320 px, 128 px (LIB-12), aperçus 640 px (LIB-09)

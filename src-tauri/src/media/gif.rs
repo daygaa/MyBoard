@@ -71,13 +71,18 @@ fn convert(ff: &Ffmpeg, gif: &Path, out: &Path) -> Result<(), String> {
 /// `media://`, relative (`gif/<id>/<empreinte>.mp4`).
 #[tauri::command]
 pub async fn prepare_gif(state: State<'_, AppState>, id: i64) -> Result<String, String> {
-    let found: Option<(String, String)> = state
-        .db
-        .lock()
-        .unwrap()
-        .query_row("SELECT path, hash FROM media WHERE id = ?1 AND ext = 'gif'", [id], |r| Ok((r.get(0)?, r.get(1)?)))
-        .optional()
-        .map_err(|e| e.to_string())?;
+    // Numéro négatif : GIF hors bibliothèque d'une visionneuse seule (VIEW-61).
+    let found: Option<(String, String)> = if id < 0 {
+        crate::solo::loose_path(id).filter(|(_, ext, _)| ext == "gif").map(|(path, _, hash)| (path.to_string_lossy().into_owned(), hash))
+    } else {
+        state
+            .db
+            .lock()
+            .unwrap()
+            .query_row("SELECT path, hash FROM media WHERE id = ?1 AND ext = 'gif'", [id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()
+            .map_err(|e| e.to_string())?
+    };
     let (path, hash) = found.ok_or("GIF introuvable dans la bibliothèque.")?;
     let ff = state.thumbs.ffmpeg().cloned().ok_or("ffmpeg est introuvable.")?;
     let out = cached_video(&state.paths.root, &hash);

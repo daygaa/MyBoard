@@ -81,6 +81,8 @@ Depuis le Workspace (Rust : `cargo` est dans `%USERPROFILE%\.cargo\bin`) :
 
 - `MYBOARD_DATA_DIR` — autre dossier de données (défaut `%LOCALAPPDATA%\MyBoard`). Toujours l'utiliser pour les
   tests : la bibliothèque réelle de l'utilisateur ne doit pas être polluée.
+  Un seul MyBoard par dossier de données (GEN-34) : un 2e lancement sur le même dossier confie ses fichiers au 1er
+  (visionneuse seule, VIEW-61), le ramène au premier plan et s'arrête aussitôt ; un autre dossier = un autre MyBoard.
 - `MYBOARD_FFMPEG` — chemin de ffmpeg (dossier ou `.exe`) pour les essais : pris avant tout autre (IMP-49).
 - `MYBOARD_SANS_FFMPEG` (tests uniquement, IMP-49) — `1` : MyBoard fait comme si ffmpeg était absent ; `pc` : le
   ffmpeg du PC est ignoré (seule la copie fournie sert). À retirer avec l'installateur (IMP-77).
@@ -106,5 +108,6 @@ privé `docs/suivi/donnees-test.md` (hors dépôt).
 `library_check/`, `search.rs`, `tags.rs`, `tag_jobs.rs`, `ffmpeg.rs`, `display.rs` (densité réelle de l'écran),
 `fullscreen.rs` (plein écran sans barre de titre Windows), `window_border.rs` (double-clic sur le bord haut de la
 fenêtre), `webview_settings.rs` (menu et raccourcis du navigateur coupés), `clipboard_text.rs` (texte du
-presse-papiers), `system_menu.rs` (menu de la fenêtre, Alt + Espace), `test_screen.rs`) · `src/` (React :
+presse-papiers), `system_menu.rs` (menu de la fenêtre, Alt + Espace), `test_screen.rs`, `solo/` (visionneuse seule
+VIEW-61 : fenêtres « seule-N », fichiers hors bibliothèque à numéro négatif ; un seul MyBoard par bibliothèque GEN-34)) · `src/` (React :
 `components/{layout,library,import,search,tags,tagmanager,folders,notes,viewer,ui}`, `stores/`, `hooks/`, `lib/`).

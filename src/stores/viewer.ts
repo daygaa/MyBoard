@@ -17,7 +17,8 @@ import { scopeOf } from "@/lib/router";
 import { useLibrary } from "./library";
 import { useSearch } from "./search";
 
-export type ListBase = Omit<ListQuery, "page">;
+/** `solo` : visionneuse seule (VIEW-61), sur les fichiers du dossier au lieu des résultats de la bibliothèque. */
+export type ListBase = Omit<ListQuery, "page"> & { solo?: boolean };
 
 /** Échec d'une ouverture externe (VIEW-28) : action, code d'erreur Windows, message. */
 export type ExternalError = { action: string; code: number | null; message: string };
@@ -48,7 +49,12 @@ type ViewerState = {
   /** Défilement rapide en cours (flèche maintenue, appuis rapprochés) : affichage allégé (VIEW-53,
    *  components/viewer/burst.ts). */
   burst: boolean;
+  /** Dimensions lues sur l'image ou la vidéo affichée (fichier hors bibliothèque d'une visionneuse seule, VIEW-61 : rien
+   *  dans la base) ; barre d'infos. */
+  natural: { id: number; w: number; h: number } | null;
   openAt: (index: number, item: MediaItem, pageSize: number) => void;
+  /** Ouvre un média dans des résultats donnés (« Voir dans la bibliothèque », VIEW-61). */
+  openIn: (index: number, item: MediaItem, base: ListBase) => void;
   show: (index: number, item: MediaItem, total: number) => void;
   /** Fermeture (Échap, croix, clic sur le fond) : nouvelle étape « grille » ; `replace` : l'étape de la
    *  visionneuse est remplacée (plus aucun média à montrer). */
@@ -135,12 +141,15 @@ export const useViewer = create<ViewerState>()((set, get) => {
     copied: null,
     unreadable: null,
     burst: false,
+    natural: null,
     openAt: (index, item, pageSize) => {
       const { kinds, sort, seed } = useLibrary.getState();
       const { terms, file } = useSearch.getState();
       // Même vue que la grille (favoris, dossier, nom de fichier cherché, SRCH-26) : précédent /
       // suivant restent dans ces résultats.
-      const base = { kinds, terms, file, sort, seed, pageSize, ...scopeOf(location.hash) };
+      get().openIn(index, item, { kinds, terms, file, sort, seed, pageSize, ...scopeOf(location.hash) });
+    },
+    openIn: (index, item, base) => {
       // Nouvelle étape de l'historique : ce média ouvert (avec la recherche du moment).
       window.history.pushState({ ...stepState(), [VIEWER]: { index, item, base } }, "");
       reveal({ index, item, base });

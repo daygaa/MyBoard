@@ -24,6 +24,14 @@ impl DataPaths {
         Ok(Self { db: root.join("myboard.db"), thumbs_db: root.join("thumbs.db"), root })
     }
 
+    /// Dossier de la bibliothèque, connu avant le démarrage de Tauri (un seul MyBoard par bibliothèque, GEN-34) : le
+    /// même que `resolve` (`%LOCALAPPDATA%` est le dossier des données locales de Windows).
+    pub fn chosen_root() -> Option<PathBuf> {
+        std::env::var_os("MYBOARD_DATA_DIR")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("LOCALAPPDATA").map(|dir| PathBuf::from(dir).join("MyBoard")))
+    }
+
     /// Dossier choisi : MYBOARD_DATA_DIR, sinon `<données locales>\MyBoard`.
     pub fn resolve(default_parent: PathBuf) -> anyhow::Result<Self> {
         let root = std::env::var_os("MYBOARD_DATA_DIR")

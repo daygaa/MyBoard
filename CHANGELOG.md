@@ -3,6 +3,16 @@
 Format : une entrée par tâche livrée, la plus récente en haut. Les IDs renvoient à `docs/SPEC.md`.
 La colonne « Backup » renvoie au dossier `Backups/vX` correspondant.
 
+## Lot R9 : visionneuse seule, un seul MyBoard par bibliothèque (19/11/2026) — Backup v152
+
+SPEC : VIEW-61, GEN-34 `[~]` ; FUT-16, FUT-17 (à réfléchir) ; décision D-083.
+
+- VIEW-61 : une image ou une vidéo ouverte avec MyBoard depuis l'Explorateur s'ouvre dans une visionneuse seule, sans
+  tags ni rien de la bibliothèque ; ← → parcourent le dossier ; « Voir dans la bibliothèque » pour un média de la
+  bibliothèque ; « Supprimer » d'un fichier hors bibliothèque : corbeille de Windows.
+- GEN-34 : un seul MyBoard par bibliothèque (relancer ramène la fenêtre ouverte) ; « Ouvrir dans une nouvelle
+  fenêtre » dans le menu des vignettes et de la visionneuse.
+
 ## Lot R8, 4e tour : rotation sans limite, écrite une fois, image gardée d'un fichier disparu (19/11/2026) — Backup v151
 
 SPEC : VIEW-60, VIEW-65 `[~]` ; décision D-082.

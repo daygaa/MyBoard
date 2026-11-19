@@ -227,8 +227,14 @@ fn ffmpeg_webvtt(ff: &Ffmpeg, args: &[&str], input: Option<&str>, video: Option<
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+/// Fichiers importés pour une vidéo hors bibliothèque (visionneuse seule, VIEW-61) : gardés pour la séance, sans base.
+static LOOSE_IMPORTED: std::sync::LazyLock<Mutex<std::collections::HashMap<i64, Vec<PathBuf>>>> = std::sync::LazyLock::new(Default::default);
+
 /// Fichiers importés pour cette vidéo, qui existent encore.
 fn imported(state: &AppState, id: i64) -> Vec<PathBuf> {
+    if id < 0 {
+        return LOOSE_IMPORTED.lock().unwrap().get(&id).map(|list| list.iter().filter(|p| p.is_file()).cloned().collect()).unwrap_or_default();
+    }
     let db = state.db.lock().unwrap();
     let Ok(mut stmt) = db.prepare_cached("SELECT path FROM media_subtitles WHERE media_id = ?1 ORDER BY added_at") else { return Vec::new() };
     stmt.query_map([id], |r| r.get::<_, String>(0))
@@ -325,6 +331,14 @@ pub async fn import_subtitle(app: AppHandle, window: WebviewWindow, state: State
     }
     let Some(chosen) = dialog.blocking_pick_file() else { return Ok(None) };
     let path = chosen.into_path().map_err(|e| e.to_string())?;
+    if id < 0 {
+        let mut loose = LOOSE_IMPORTED.lock().unwrap();
+        let list = loose.entry(id).or_default();
+        if !list.contains(&path) {
+            list.push(path.clone());
+        }
+        return Ok(Some(imported_track(&path)));
+    }
     state
         .db
         .lock()
@@ -338,6 +352,12 @@ pub async fn import_subtitle(app: AppHandle, window: WebviewWindow, state: State
 #[tauri::command]
 pub async fn remove_imported_subtitle(state: State<'_, AppState>, id: i64, key: String) -> Result<(), String> {
     let path = key.strip_prefix("i:").ok_or("Piste inconnue.")?;
+    if id < 0 {
+        if let Some(list) = LOOSE_IMPORTED.lock().unwrap().get_mut(&id) {
+            list.retain(|p| p.display().to_string() != path);
+        }
+        return Ok(());
+    }
     state
         .db
         .lock()

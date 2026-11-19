@@ -112,7 +112,10 @@ function write(id: number, quarters: number) {
       return { ahead: addAhead(s, id, -quarters), writing };
     });
     if (before && updated) viewer.show(viewer.index, updated, viewer.total);
-    if (updated) void queryClient.invalidateQueries({ queryKey: ["media"] });
+    if (updated) {
+      void queryClient.invalidateQueries({ queryKey: ["media"] });
+      void queryClient.invalidateQueries({ queryKey: ["solo"] });
+    }
   });
 }
 

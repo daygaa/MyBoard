@@ -22,6 +22,7 @@ import { TagManagerPage } from "@/components/tagmanager/TagManagerPage";
 import { ContextMenuHost } from "@/components/ui/context-menu";
 import { ErrorDialog } from "@/components/viewer/ErrorDialog";
 import { Viewer } from "@/components/viewer/Viewer";
+import { useShowMediaRequests } from "@/components/solo/showInLibrary";
 import { useBackendEvents } from "@/hooks/useBackendEvents";
 import { useRoute, useTagTab } from "@/lib/router";
 import { exposeScrollbarWidth, SCROLLER_ID } from "@/lib/scroller";
@@ -29,6 +30,8 @@ import { cn } from "@/lib/utils";
 
 export function App() {
   useBackendEvents();
+  // « Voir dans la bibliothèque » depuis une visionneuse seule (VIEW-61, réponse Q71 C).
+  useShowMediaRequests();
   const route = useRoute();
   // Onglet « Synonymes et parents » : la page tient dans la fenêtre, chaque tableau a sa barre de défilement
   // (demande du 26/10) ; ailleurs, la page défile.

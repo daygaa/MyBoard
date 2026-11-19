@@ -57,7 +57,7 @@ pub struct OpenFailure {
 }
 
 impl OpenFailure {
-    fn new(code: Option<i32>, message: impl Into<String>) -> Self {
+    pub(crate) fn new(code: Option<i32>, message: impl Into<String>) -> Self {
         Self { code, message: message.into() }
     }
 }
@@ -85,8 +85,16 @@ pub fn detail(db: &Connection, id: i64) -> rusqlite::Result<Option<MediaDetail>>
     Ok(Some(MediaDetail { id, path, file_created_at, imported_at, tags, notes, favorite, folders }))
 }
 
-/// Chemin du fichier d'un média ; erreur claire s'il a disparu du disque.
-fn existing_path(state: &AppState, id: i64) -> Result<PathBuf, OpenFailure> {
+/// Chemin du fichier d'un média ; erreur claire s'il a disparu du disque. Numéro négatif : fichier hors bibliothèque
+/// ouvert dans une visionneuse seule (VIEW-61, `solo`).
+pub(crate) fn existing_path(state: &AppState, id: i64) -> Result<PathBuf, OpenFailure> {
+    if id < 0 {
+        let (path, ..) = crate::solo::loose_path(id).ok_or_else(|| OpenFailure::new(None, "Fichier introuvable."))?;
+        if !path.try_exists()? {
+            return Err(OpenFailure::new(Some(ERROR_FILE_NOT_FOUND), format!("Fichier introuvable : {}", path.display())));
+        }
+        return Ok(path);
+    }
     let path: Option<String> = state
         .db
         .lock()

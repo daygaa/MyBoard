@@ -16,7 +16,7 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use rusqlite::{ErrorCode, OptionalExtension, params};
-use tauri::State;
+use tauri::{Emitter, State, Window};
 
 use super::{OpenFailure, existing_path, file_lock};
 use crate::AppState;
@@ -44,11 +44,39 @@ fn failure(e: impl std::fmt::Display) -> OpenFailure {
 
 /// Tourne le média de `quarters` quarts de tour dans le sens horaire (1 à 3) ; renvoie sa fiche à jour (empreinte,
 /// dimensions, rotation d'affichage). 0 (un tour complet) : rien n'est écrit.
+/// Depuis une visionneuse seule (VIEW-61) : fichier hors bibliothèque (numéro négatif) tourné sans la base ; média de la
+/// bibliothèque : la fenêtre principale relit sa grille (nouvelle empreinte, vignette tournée).
 #[tauri::command]
-pub async fn rotate_media(state: State<'_, AppState>, id: i64, quarters: u8) -> Result<MediaItem, OpenFailure> {
+pub async fn rotate_media(window: Window, state: State<'_, AppState>, id: i64, quarters: u8) -> Result<MediaItem, OpenFailure> {
     let quarters = quarters % 4;
     let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-    let path = existing_path(&state, id)?;
+    if id < 0 {
+        return rotate_loose(&state, id, quarters);
+    }
+    let item = rotate_library(&state, id, quarters)?;
+    if window.label() != "main" {
+        let _ = window.emit_to("main", "library-changed", ());
+    }
+    Ok(item)
+}
+
+/// Fichier hors bibliothèque : rotation écrite dans le fichier si MyBoard sait l'écrire, sinon à l'écran pour la séance.
+fn rotate_loose(state: &AppState, id: i64, quarters: u8) -> Result<MediaItem, OpenFailure> {
+    let path = existing_path(state, id)?;
+    let (_, ext, _) = crate::solo::loose_path(id).ok_or_else(|| failure("Fichier introuvable."))?;
+    let write = writer(&ext).filter(|_| quarters > 0);
+    let written = write.is_some_and(|write| {
+        let _writing = file_lock::writing(id);
+        write(&path, quarters).inspect_err(|e| eprintln!("[rotation] {} : {e:#} ; rotation d'affichage seulement", path.display())).is_ok()
+    });
+    if written || quarters > 0 {
+        crate::solo::turned(id, written, quarters);
+    }
+    crate::solo::loose_item(id).ok_or_else(|| failure("Fichier introuvable."))
+}
+
+fn rotate_library(state: &AppState, id: i64, quarters: u8) -> Result<MediaItem, OpenFailure> {
+    let path = existing_path(state, id)?;
     let row: Option<(String, String, String, Option<String>)> = state
         .db
         .lock()
@@ -74,7 +102,7 @@ pub async fn rotate_media(state: State<'_, AppState>, id: i64, quarters: u8) -> 
         None => false,
     };
     if written {
-        after_write(&state, id, &path, (&hash, original.as_deref()), quarters, write)?;
+        after_write(state, id, &path, (&hash, original.as_deref()), quarters, write)?;
     } else if quarters > 0 {
         state
             .db

@@ -23,7 +23,8 @@ import { Check, File, FileSpreadsheet, FileText, FileX, Film, Image as ImageIcon
 
 import { usePreview } from "@/hooks/usePreview";
 import { THUMB, shownSize, thumbUrl, turnStyle, type MediaItem, type PreviewSize } from "@/lib/api";
-import { openContextMenu, openContextMenuAsync } from "@/lib/contextMenu";
+import { myboardDefault } from "@/components/solo/solo";
+import { openContextMenuAsync } from "@/lib/contextMenu";
 import { formatBytes, formatDuration } from "@/lib/format";
 import type { ThumbSize } from "@/lib/grid";
 import { cn } from "@/lib/utils";
@@ -247,8 +248,8 @@ export const MediaTile = memo(function MediaTile({ item, index, pageSize, compac
       onMouseDown={(e) => selecting && e.shiftKey && e.preventDefault()}
       onContextMenu={(e) =>
         selecting && isSelected(item.id)
-          ? openContextMenuAsync(e, async () => tileMenu(item, index, pageSize, await loadSelection()))
-          : openContextMenu(e, () => tileMenu(item, index, pageSize))
+          ? openContextMenuAsync(e, async () => tileMenu(item, index, pageSize, await loadSelection(), await myboardDefault(item)))
+          : openContextMenuAsync(e, async () => tileMenu(item, index, pageSize, undefined, await myboardDefault(item)))
       }
       onMouseEnter={() => nameRef.current && fitName(nameRef.current)}
       className={cn(

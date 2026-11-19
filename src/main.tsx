@@ -13,12 +13,15 @@ import "./lib/browserKeys";
 import "./lib/fieldHabits";
 
 import { App } from "./App";
+import { SOLO_WINDOW } from "./components/solo/solo";
+import { SoloApp } from "./components/solo/SoloApp";
 import { queryClient } from "./lib/queryClient";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <App />
+      {/* Visionneuse seule (VIEW-61) : fenêtre à part, sur un fichier. */}
+      {SOLO_WINDOW ? <SoloApp /> : <App />}
     </QueryClientProvider>
   </StrictMode>,
 );

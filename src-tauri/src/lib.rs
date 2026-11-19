@@ -33,6 +33,7 @@ pub mod scope;
 pub mod search;
 pub mod selection;
 pub mod similar;
+pub mod solo;
 pub mod system_menu;
 pub mod tag_delete;
 pub mod tag_import;
@@ -80,6 +81,16 @@ pub struct AppState {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Un seul MyBoard par bibliothèque (GEN-34) : un lancement sur une bibliothèque déjà ouverte confie ses fichiers
+    // (double clic dans l'Explorateur, VIEW-61) au MyBoard déjà ouvert, qui passe au premier plan, et s'arrête là.
+    let files = solo::instance::launch_files(std::env::args_os().skip(1));
+    let claim = match paths::DataPaths::chosen_root() {
+        Some(root) => match solo::instance::claim(&root, &files) {
+            Some(claim) => Some(claim),
+            None => return,
+        },
+        None => None,
+    };
     decode::compute_pool();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -97,8 +108,8 @@ pub fn run() {
             let db = db::open_and_migrate(&paths.db)?;
             // Restes d'une écriture interrompue (fermeture, plantage) : effacés (journal, IMP-42).
             import::journal::init(&paths.root, &db);
-            // Disques des médias, confiés à la fenêtre avant le chargement de la page (VIEW-53, D-053).
-            let drives = media::direct::media_drives(&db);
+            // Disques des médias (VIEW-53, D-053), confiés à la fenêtre principale avant le chargement de sa page.
+            media::direct::remember(media::direct::media_drives(&db));
             let search = SearchIndex::open(&paths.db)?;
             let thumbs = ThumbService::start(handle.clone(), &paths.db, &paths.thumbs_db)?;
             let previews = PreviewService::start(handle.clone(), thumbs.clone(), &paths.db, &paths.thumbs_db)?;
@@ -117,14 +128,12 @@ pub fn run() {
                 deletion,
                 tag_jobs,
             });
-            if let Some(window) = app.get_webview_window("main") {
-                fullscreen::install(&window)?;
-                window_border::install(&window)?;
-                webview_settings::install(&window)?;
-                media::direct::install(&window, drives);
-                system_menu::install(app.handle(), &window)?;
-                test_screen::place(&window)?;
+            // Fenêtres (GEN-34, VIEW-61) : une visionneuse seule par fichier du lancement, sinon la fenêtre principale ;
+            // les lancements suivants sur cette bibliothèque arrivent ici.
+            if let Some(claim) = claim {
+                solo::instance::serve(app.handle().clone(), claim);
             }
+            solo::windows::launch(app.handle(), files, solo::windows::When::Startup);
             // Le son de MyBoard s'appelle « MyBoard » dans le mélangeur de volume de Windows (AUD-02).
             audio_session::start();
             Ok(())
@@ -249,6 +258,15 @@ pub fn run() {
             tag_rules::set_parent_enabled,
             tag_rules::delete_parent,
             tag_rules::create_tag,
+            solo::solo_open,
+            solo::solo_page,
+            solo::solo_refresh,
+            solo::solo_detail,
+            solo::solo_delete,
+            solo::solo_show_in_library,
+            solo::take_media_to_show,
+            solo::open_in_new_window,
+            solo::default_app::default_is_myboard,
         ])
         .build(tauri::generate_context!())
         .expect("erreur au lancement de MyBoard")

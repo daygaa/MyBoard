@@ -102,10 +102,14 @@ pub fn handle(app: &AppHandle, request: Request<Vec<u8>>, responder: UriSchemeRe
     });
 }
 
-/// Le fichier du média est-il sur le disque ? Sinon, la marque « fichier introuvable » est posée (VIEW-65).
+/// Le fichier du média est-il sur le disque ? Sinon, la marque « fichier introuvable » est posée (VIEW-65 ; pas pour un
+/// fichier hors bibliothèque, VIEW-61).
 fn present(app: &AppHandle, target: &Target) -> bool {
     if target.path.exists() {
         return true;
+    }
+    if target.id < 0 {
+        return false;
     }
     if let Some(state) = app.try_state::<AppState>() {
         crate::library_check::found_missing(&state.db.lock().unwrap(), target.id, &target.path);
@@ -126,11 +130,16 @@ fn id_of(name: &str) -> Option<i64> {
     rest.split_once('/')?.0.parse().ok()
 }
 
-/// `<id>/<hash>.<ext>` → le média correspondant, s'il existe avec cette empreinte.
+/// `<id>/<hash>.<ext>` → le média correspondant, s'il existe avec cette empreinte. Numéro négatif : fichier hors
+/// bibliothèque d'une visionneuse seule (VIEW-61), avec son empreinte de séance.
 fn lookup(db_path: &Path, name: &str) -> Option<Target> {
     let (id, file) = name.split_once('/')?;
     let id: i64 = id.parse().ok()?;
     let hash = file.split('.').next()?;
+    if id < 0 {
+        let (path, ext, session) = crate::solo::loose_path(id)?;
+        return (session == hash).then_some(Target { id, hash: session, path, ext });
+    }
     READER.with(|cell| {
         let conn = cell.get_or_init(|| db::open(db_path).ok()).as_ref()?;
         conn.prepare_cached("SELECT path, ext FROM media WHERE id = ?1 AND hash = ?2")

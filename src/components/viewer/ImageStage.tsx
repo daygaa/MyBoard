@@ -24,7 +24,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { THUMB, directUrl, isCameraRaw, jpegUrl, mediaUrl, rawPreviewUrl, turnsOf, type MediaItem } from "@/lib/api";
-import { openContextMenu } from "@/lib/contextMenu";
+import { myboardDefault } from "@/components/solo/solo";
+import { openContextMenuAsync } from "@/lib/contextMenu";
 import { cn } from "@/lib/utils";
 import { usePreviewReady } from "@/stores/previews";
 import { useThumbs } from "@/stores/thumbs";
@@ -62,6 +63,10 @@ export function ImageStage({ item, onClose, opening = false }: { item: MediaItem
   const thumbReady = (update?.status ?? item.thumbStatus) === THUMB.ready;
   // Dimensions connues par la base (rotation EXIF comprise) ; corrigées au chargement si besoin.
   const [natural, setNatural] = useState<Size>({ w: item.width ?? update?.width ?? 0, h: item.height ?? update?.height ?? 0 });
+  // Fichier hors bibliothèque (visionneuse seule, VIEW-61) : ses dimensions pour la barre d'infos.
+  useEffect(() => {
+    if (item.id < 0 && natural.w > 0) useViewer.setState({ natural: { id: item.id, w: natural.w, h: natural.h } });
+  }, [item.id, natural.w, natural.h]);
   const [lateW, lateH] = [update?.width ?? 0, update?.height ?? 0];
   useEffect(() => {
     if (lateW && lateH) setNatural((n) => (n.w > 0 ? n : { w: lateW, h: lateH }));
@@ -155,7 +160,7 @@ export function ImageStage({ item, onClose, opening = false }: { item: MediaItem
     >
       <div
         className={cn("absolute top-1/2 left-1/2", zoomed ? "cursor-grab active:cursor-grabbing" : "cursor-zoom-in")}
-        onContextMenu={(e) => openContextMenu(e, () => imageMenu(item, controls))}
+        onContextMenu={(e) => openContextMenuAsync(e, async () => imageMenu(item, controls, await myboardDefault(item)))}
         style={{
           width: shown.w,
           height: shown.h,

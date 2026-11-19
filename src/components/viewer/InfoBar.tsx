@@ -7,13 +7,18 @@
 // dossiers ouverte au-dessus du bouton (FOLD-09). Échec d'une action : message d'erreur (VIEW-28).
 // Chaque action a son raccourci clavier (VIEW-36, lib/shortcuts.ts).
 // Clic droit sur le nom du fichier : son menu (CTX-08).
+// Visionneuse seule (VIEW-61, réponse Q70 B) : ni tags, ni favori, ni dossier, ni impression ; Supprimer : corbeille de
+// Windows (fichier hors bibliothèque) ou pop-in de la bibliothèque ; « Voir dans la bibliothèque » pour un média de la
+// bibliothèque (Q71 C) ; « Ouvrir avec… » grisé si MyBoard est l'application par défaut (il rouvrirait cette fenêtre).
 // Dessous : les tags du média (`children`, zone dépliable de BottomPanel, VIEW-23, VIEW-39).
 
 import { useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Check, Copy, ExternalLink, FolderOpen, FolderPlus, Printer, RotateCcw, RotateCw, Star, Trash2 } from "lucide-react";
+import { Check, Copy, ExternalLink, FolderOpen, FolderPlus, LibraryBig, Printer, RotateCcw, RotateCw, Star, Trash2 } from "lucide-react";
 
 import { folderListLabel, folderPickEntries } from "@/components/folders/folderMenus";
+import { myboardDefault, showInLibrary } from "@/components/solo/solo";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { api, canRotate, shownSize, type MediaItem } from "@/lib/api";
 import { openContextMenu, openMenuAt } from "@/lib/contextMenu";
 import { hasModalLayer } from "@/lib/escape";
@@ -22,7 +27,7 @@ import { viewerActionFor, withShortcut, type ViewerAction } from "@/lib/shortcut
 import { cn } from "@/lib/utils";
 import { setFavorite, useIsFavorite } from "@/stores/favorites";
 import { useViewer } from "@/stores/viewer";
-import { copyFile, openFile, revealFile } from "./mediaActions";
+import { copyFile, deleteLoose, openFile, revealFile } from "./mediaActions";
 import { DeleteShownDialog } from "./DeleteShown";
 import { fileNameMenu } from "./mediaMenus";
 import { ACTION_BUTTON } from "./viewerChrome";
@@ -106,22 +111,29 @@ function useShortcuts(actions: ActionDef[]) {
 }
 
 export function InfoBar({ item, children }: { item: MediaItem; children: ReactNode }) {
-  const { data: detail } = useQuery({ queryKey: ["media-detail", item.id], queryFn: () => api.mediaDetail(item.id) });
+  const solo = useViewer((s) => s.base?.solo === true);
+  const { data: detail } = useQuery({ queryKey: ["media-detail", item.id], queryFn: () => api.mediaDetail(item.id), enabled: !solo });
+  // Visionneuse seule : chemin et date de création lus sur le fichier ; dimensions lues par la fenêtre (hors bibliothèque).
+  const { data: soloDetail } = useQuery({ queryKey: ["solo-detail", item.id], queryFn: () => api.soloDetail(item.id), enabled: solo });
+  const { data: mine } = useQuery({ queryKey: ["defaut-myboard", item.ext], queryFn: () => myboardDefault(item), enabled: solo, staleTime: 0 });
+  const natural = useViewer((s) => (s.natural?.id === item.id ? s.natural : null));
   const copied = useViewer((s) => s.copied === item.id);
   const unreadable = useViewer((s) => s.unreadable === item.id);
   const favorite = useIsFavorite(item.id, detail?.favorite ?? item.favorite);
   const [deleting, setDeleting] = useState(false);
   const ahead = useTurnsAhead(item.id);
-  const shown = shownSize({ ...item, rotation: (item.rotation ?? 0) + ahead });
+  const sized = item.width === null && natural ? { ...item, width: natural.w, height: natural.h } : item;
+  const shown = shownSize({ ...sized, rotation: (item.rotation ?? 0) + ahead });
+  const createdAt = solo ? soloDetail?.createdAt : detail?.fileCreatedAt;
   const noRotate = canRotate(item) ? undefined : item.missing || item.offline ? "Tourner : fichier introuvable" : "Tourner : réservé aux images et aux vidéos";
   const meta = [
     shown.w && shown.h ? `${shown.w}×${shown.h}` : "",
     formatBytes(item.size),
     formatDuration(item.durationMs),
-    detail?.fileCreatedAt ? `créé le ${dateFr(detail.fileCreatedAt)}` : "",
+    createdAt ? `créé le ${dateFr(createdAt)}` : "",
   ].filter(Boolean);
 
-  const actions: ActionDef[] = [
+  const all: ActionDef[] = [
     // Rotation (VIEW-60, réponse Q25 A) : icônes seules ↺ ↻, grisées pour un son ou un document ;
     // à gauche de « Copier » (retour 60.5).
     {
@@ -191,6 +203,7 @@ export function InfoBar({ item, children }: { item: MediaItem; children: ReactNo
       label: "Ouvrir avec…",
       title: "Ouvrir avec l'application par défaut",
       run: () => openFile(item),
+      unavailable: solo && mine ? "Ouvrir avec : MyBoard est l'application par défaut de ce type de fichier" : undefined,
     },
     {
       action: "print",
@@ -206,11 +219,13 @@ export function InfoBar({ item, children }: { item: MediaItem; children: ReactNo
       zone: "visionneuse.supprimer",
       icon: Trash2,
       label: "Supprimer",
-      title: "Supprimer de la bibliothèque",
+      title: item.id < 0 ? "Supprimer (corbeille de Windows)" : "Supprimer de la bibliothèque",
       run: () => setDeleting(true),
       className: "text-rose-400",
     },
   ];
+  // Visionneuse seule : rien de ce qui touche la base (favori, dossier) ; pas d'impression (réponse Q70 B).
+  const actions = solo ? all.filter((a) => a.action !== "favorite" && a.action !== "folder" && a.action !== "print") : all;
   useShortcuts(actions);
 
   return (
@@ -219,7 +234,7 @@ export function InfoBar({ item, children }: { item: MediaItem; children: ReactNo
         <div data-zone="visionneuse.infos" className="max-w-[32rem] select-text min-w-0 shrink">
           <p
             className="truncate text-sm font-medium text-foreground"
-            title={detail?.path ?? item.fileName}
+            title={(solo ? soloDetail?.path : detail?.path) ?? item.fileName}
             onContextMenu={(e) => openContextMenu(e, () => fileNameMenu(item))}
           >
             {item.fileName}
@@ -227,9 +242,21 @@ export function InfoBar({ item, children }: { item: MediaItem; children: ReactNo
           <p className="truncate text-xs text-muted-foreground">{meta.join(" · ")}</p>
         </div>
 
-        <TagAdder mediaId={item.id} kind={item.kind} />
+        {!solo && <TagAdder mediaId={item.id} kind={item.kind} />}
 
         <div data-zone="visionneuse.actions" className="ml-auto flex items-center gap-1">
+          {solo && item.id > 0 && (
+            <button
+              type="button"
+              data-zone="visionneuse.voir-bibliotheque"
+              onClick={() => showInLibrary(item)}
+              title="Ouvrir ce média dans la bibliothèque (avec ses tags)"
+              className={cn(ACTION_BUTTON, "text-muted-foreground hover:bg-secondary hover:text-foreground")}
+            >
+              <LibraryBig className="h-4 w-4" />
+              <span className="hidden xl:inline">Voir dans la bibliothèque</span>
+            </button>
+          )}
           {actions.map((a) => (
             <Action key={a.action} {...a} />
           ))}
@@ -237,7 +264,22 @@ export function InfoBar({ item, children }: { item: MediaItem; children: ReactNo
       </div>
 
       {children}
-      {deleting && <DeleteShownDialog item={item} onClose={() => setDeleting(false)} />}
+      {deleting &&
+        (item.id < 0 ? (
+          <ConfirmDialog
+            title="Supprimer ce fichier ?"
+            message={`« ${item.fileName} » ira dans la corbeille de Windows.`}
+            danger
+            zone="visionneuse.supprimer-fichier"
+            onCancel={() => setDeleting(false)}
+            onConfirm={() => {
+              setDeleting(false);
+              void deleteLoose(item);
+            }}
+          />
+        ) : (
+          <DeleteShownDialog item={item} onClose={() => setDeleting(false)} />
+        ))}
     </div>
   );
 }

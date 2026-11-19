@@ -11,13 +11,19 @@ import { previewReady } from "@/stores/previews";
 import { useViewer, type ListBase } from "@/stores/viewer";
 import { warm } from "./imageCache";
 
+/** Requête de la page qui contient la position `index` : résultats de la bibliothèque, ou fichiers du dossier d'une
+ *  visionneuse seule (VIEW-61). */
+export function pageQuery(base: ListBase, index: number): { queryKey: unknown[]; queryFn: () => Promise<ListPage> } {
+  const page = Math.floor(index / base.pageSize) + 1;
+  if (base.solo) return { queryKey: ["solo", page, base.pageSize], queryFn: () => api.soloPage(page, base.pageSize) };
+  const query = { ...base, page };
+  return { queryKey: ["media", query], queryFn: () => api.listMedia(query) };
+}
+
 /** Page de résultats contenant la position `index` (lue en cache si déjà chargée). */
 export function usePageAt() {
   const queryClient = useQueryClient();
-  return (base: ListBase, index: number): Promise<ListPage> => {
-    const query = { ...base, page: Math.floor(index / base.pageSize) + 1 };
-    return queryClient.ensureQueryData({ queryKey: ["media", query], queryFn: () => api.listMedia(query) });
-  };
+  return (base: ListBase, index: number): Promise<ListPage> => queryClient.ensureQueryData(pageQuery(base, index));
 }
 
 export function itemAt(page: ListPage, index: number): MediaItem | undefined {

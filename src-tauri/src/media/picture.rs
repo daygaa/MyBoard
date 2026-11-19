@@ -41,6 +41,9 @@ fn ffmpeg_missing() -> OpenFailure {
 
 /// Rotation d'affichage du média (VIEW-60), en quarts de tour dans le sens horaire.
 fn turns_of(state: &AppState, id: i64) -> i64 {
+    if id < 0 {
+        return crate::solo::loose_rotation(id);
+    }
     state.db.lock().unwrap().query_row("SELECT rotation FROM media WHERE id = ?1", [id], |r| r.get(0)).unwrap_or(0)
 }
 

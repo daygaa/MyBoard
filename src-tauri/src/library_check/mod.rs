@@ -192,6 +192,10 @@ pub(super) fn update(app: &AppHandle, change: impl FnOnce(&mut Inner)) {
 #[tauri::command]
 pub async fn check_file(app: AppHandle, state: State<'_, AppState>, id: i64) -> Result<Option<crate::library::MediaItem>, String> {
     let err = |e: rusqlite::Error| e.to_string();
+    // Fichier hors bibliothèque d'une visionneuse seule (VIEW-61) : rien à marquer.
+    if id < 0 {
+        return Ok(None);
+    }
     let row: Option<(String, bool)> =
         state.db.lock().unwrap().query_row("SELECT path, missing_since IS NOT NULL FROM media WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).optional().map_err(err)?;
     let Some((path, marked)) = row else { return Ok(None) };

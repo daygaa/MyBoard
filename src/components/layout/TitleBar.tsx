@@ -7,7 +7,7 @@
 // (pas sur ses boutons) et par Alt + Espace (intercepté par le cœur Rust, system_menu.rs).
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ChevronLeft, ChevronRight, Copy, Minus, Square, X } from "lucide-react";
 
@@ -52,7 +52,8 @@ function useAltSpace(maximized: boolean, fullscreen: boolean) {
     state.current = { maximized, fullscreen };
   });
   useEffect(() => {
-    const stop = listen(EVENTS.windowMenu, () => {
+    // Cette fenêtre seulement (fenêtre principale ou visionneuse seule, VIEW-61) : `listen` reçoit celles de toutes.
+    const stop = getCurrentWebviewWindow().listen(EVENTS.windowMenu, () => {
       if (state.current.fullscreen) return;
       const bar = document.querySelector('[data-zone="barre-titre"]')?.getBoundingClientRect();
       openMenuAt(bar?.left ?? 0, bar?.bottom ?? 0, windowMenu(state.current.maximized), true);
@@ -99,7 +100,8 @@ function WindowButton({ label, onClick, danger, children }: { label: string; onC
   );
 }
 
-export function TitleBar() {
+/** `solo` : visionneuse seule (VIEW-61) : le nom de son fichier à la place des flèches de l'historique. */
+export function TitleBar({ solo }: { solo?: string } = {}) {
   const fullscreen = useViewer((s) => s.fullscreenShown);
   const maximized = useMaximized();
   const can = useBackForward();
@@ -122,14 +124,20 @@ export function TitleBar() {
           My<span className="text-[#d9a94e]">Board</span>
         </span>
       </div>
-      <div data-zone="barre-titre.navigation" className="flex items-center gap-0.5">
-        <ArrowButton label="Précédent (bouton 4 de la souris)" enabled={can.back} onClick={goBack}>
-          <ChevronLeft className="h-4 w-4" />
-        </ArrowButton>
-        <ArrowButton label="Suivant (bouton 5 de la souris)" enabled={can.forward} onClick={goForward}>
-          <ChevronRight className="h-4 w-4" />
-        </ArrowButton>
-      </div>
+      {solo === undefined ? (
+        <div data-zone="barre-titre.navigation" className="flex items-center gap-0.5">
+          <ArrowButton label="Précédent (bouton 4 de la souris)" enabled={can.back} onClick={goBack}>
+            <ChevronLeft className="h-4 w-4" />
+          </ArrowButton>
+          <ArrowButton label="Suivant (bouton 5 de la souris)" enabled={can.forward} onClick={goForward}>
+            <ChevronRight className="h-4 w-4" />
+          </ArrowButton>
+        </div>
+      ) : (
+        <span data-zone="barre-titre.fichier" className="min-w-0 truncate pl-1 text-xs text-zinc-400">
+          {solo}
+        </span>
+      )}
       <div className="flex-1 self-stretch" />
       <div data-zone="barre-titre.fenetre" className="flex h-full">
         <WindowButton label="Réduire" onClick={() => void window_.minimize()}>

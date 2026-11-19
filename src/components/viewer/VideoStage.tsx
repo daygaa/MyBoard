@@ -20,7 +20,8 @@ import { useContext, useEffect, useRef, useState, type ReactNode, type RefObject
 import { useQuery } from "@tanstack/react-query";
 
 import { api, directUrl, mediaUrl, THUMB, turnsOf, type MediaItem } from "@/lib/api";
-import { openContextMenu } from "@/lib/contextMenu";
+import { myboardDefault } from "@/components/solo/solo";
+import { openContextMenuAsync } from "@/lib/contextMenu";
 import { hasModalLayer, useEscape } from "@/lib/escape";
 import { videoActionFor, type VideoAction } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
@@ -88,6 +89,10 @@ export function VideoStage({ item, onClose, fallback }: { item: MediaItem; onClo
   const stageRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [natural, setNatural] = useState<Size>({ w: item.width ?? 0, h: item.height ?? 0 });
+  // Fichier hors bibliothèque (visionneuse seule, VIEW-61) : ses dimensions pour la barre d'infos.
+  useEffect(() => {
+    if (item.id < 0 && natural.w > 0) useViewer.setState({ natural: { id: item.id, w: natural.w, h: natural.h } });
+  }, [item.id, natural.w, natural.h]);
   const [failed, setFailed] = useState(false);
   /** Lecture directe impossible (D-054) : `media://`. */
   const [viaProtocol, setViaProtocol] = useState(false);
@@ -211,7 +216,10 @@ export function VideoStage({ item, onClose, fallback }: { item: MediaItem; onClo
             if (!isGif && item.fileUrl && !viaProtocol) setViaProtocol(true);
             else setFailed(true);
           }}
-          onContextMenu={(e) => openContextMenu(e, () => videoMenu(item, { video: e.currentTarget, zoom: controls, subs, gif: gifControls }))}
+          onContextMenu={(e) => {
+            const video = e.currentTarget;
+            openContextMenuAsync(e, async () => videoMenu(item, { video, zoom: controls, subs, gif: gifControls }, await myboardDefault(item)));
+          }}
           onLoadedMetadata={(e) => {
             const v = e.currentTarget;
             // GIF : ses dimensions restent celles du GIF (la vidéo a parfois 1 px de plus, non montré).

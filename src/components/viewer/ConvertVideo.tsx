@@ -16,7 +16,8 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Modal } from "@/components/ui/modal";
 import { Progress } from "@/components/ui/progress";
 import { api, EVENTS, type MediaItem, type VideoConverted, type VideoTarget } from "@/lib/api";
-import { openContextMenu } from "@/lib/contextMenu";
+import { myboardDefault } from "@/components/solo/solo";
+import { openContextMenuAsync } from "@/lib/contextMenu";
 import { refreshLibrary } from "@/stores/deletion";
 import { useViewer } from "@/stores/viewer";
 import { FormatSelect, VIDEO_FORMATS } from "../import/FormatSelect";
@@ -149,7 +150,7 @@ export function UnplayableVideo({ item }: { item: MediaItem }) {
   return (
     <div
       data-zone="visionneuse.illisible"
-      onContextMenu={(e) => openContextMenu(e, () => videoMenu(item, null))}
+      onContextMenu={(e) => openContextMenuAsync(e, async () => videoMenu(item, null, await myboardDefault(item)))}
       className="flex max-w-lg flex-col items-center rounded-xl border border-border bg-card px-8 py-10 text-center"
     >
       <Film className="h-12 w-12 text-muted-foreground" />

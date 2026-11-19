@@ -8,7 +8,8 @@ import { queryClient } from "@/lib/queryClient";
 import { deleteMedia } from "@/stores/deletion";
 import { useViewer } from "@/stores/viewer";
 import { runExternal } from "./externalOpen";
-import { itemAt } from "./navigation";
+import { closeSoloWindow, refreshSoloList } from "@/components/solo/solo";
+import { itemAt, pageQuery } from "./navigation";
 
 /** Le fichier lui-même dans le presse-papiers ; « Copié » s'affiche sur le bouton (VIEW-35). */
 export async function copyFile(item: MediaItem) {
@@ -26,7 +27,8 @@ export function openFile(item: MediaItem) {
 /** Chemin complet du fichier, en texte, dans le presse-papiers. */
 export function copyPath(item: MediaItem) {
   void runExternal("Copier le chemin du fichier", async () => {
-    const detail = await api.mediaDetail(item.id);
+    // Fichier hors bibliothèque d'une visionneuse seule (VIEW-61) : numéro négatif.
+    const detail = item.id < 0 ? await api.soloDetail(item.id) : await api.mediaDetail(item.id);
     if (!detail) throw new Error("Média introuvable dans la bibliothèque.");
     await api.writeClipboardText(detail.path);
   });
@@ -64,14 +66,25 @@ export function saveFrame(item: MediaItem, seconds: number) {
  *  était le dernier, fermeture s'il n'en reste aucun (VIEW-14, comme l'app Photos de Windows). */
 export async function deleteShown(item: MediaItem, deleteFiles: boolean) {
   if (!(await deleteMedia([item.id], deleteFiles))) return;
+  await showAfterRemoval(item);
+}
+
+/** Fichier hors bibliothèque d'une visionneuse seule (VIEW-61, réponse Q70 B) : à la corbeille de Windows, puis le
+ *  suivant. */
+export async function deleteLoose(item: MediaItem) {
+  if (!(await runExternal("Envoyer à la corbeille", () => api.soloDelete(item.id)))) return;
+  await showAfterRemoval(item);
+}
+
+/** Après la suppression du média affiché : le suivant, le précédent s'il était le dernier ; s'il n'en reste aucun,
+ *  fermeture (visionneuse seule : sa fenêtre). Visionneuse seule : la liste du dossier est relue d'abord. */
+async function showAfterRemoval(item: MediaItem) {
   const { open, base, index } = useViewer.getState();
   if (!open || !base || useViewer.getState().item?.id !== item.id) return;
-  const pageOf = (i: number) => {
-    const query = { ...base, page: Math.floor(i / base.pageSize) + 1 };
-    return queryClient.fetchQuery({ queryKey: ["media", query], queryFn: () => api.listMedia(query) });
-  };
+  if (base.solo) await refreshSoloList();
+  const pageOf = (i: number) => queryClient.fetchQuery(pageQuery(base, i));
   let page = await pageOf(index);
-  if (page.total === 0) return useViewer.getState().close({ replace: true });
+  if (page.total === 0) return base.solo ? closeSoloWindow() : useViewer.getState().close({ replace: true });
   const next = Math.min(index, page.total - 1);
   if (next !== index) page = await pageOf(next);
   const found = itemAt(page, next);

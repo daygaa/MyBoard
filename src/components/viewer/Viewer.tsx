@@ -22,6 +22,8 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 
+import { SoloPanel } from "@/components/solo/SoloPanel";
+import { closeSoloWindow } from "@/components/solo/solo";
 import { closeContextMenu, useContextMenu } from "@/lib/contextMenu";
 import { hasModalLayer, historyHasForward, useEscape } from "@/lib/escape";
 import { scroller } from "@/lib/scroller";
@@ -68,7 +70,10 @@ function ViewerOverlay({ base }: { base: ListBase }) {
   // Rafale : la barre du bas et la note gardent le média d'avant, mises à jour à l'arrêt (retour AUT.7.5).
   const [barItem, setBarItem] = useState(item);
   if (!burst && barItem !== item) setBarItem(item);
-  const { show, close, setFullscreen, closeForSearch } = useViewer.getState();
+  const { show, setFullscreen, closeForSearch } = useViewer.getState();
+  // Visionneuse seule (VIEW-61) : la fermer ferme sa fenêtre ; ni note, ni tags, ni historique.
+  const solo = base.solo === true;
+  const close = () => (solo ? closeSoloWindow() : useViewer.getState().close());
   const pageAt = usePageAt();
   const rootRef = useRef<HTMLDivElement>(null);
   const viewerHeight = useHeight(rootRef);
@@ -125,7 +130,11 @@ function ViewerOverlay({ base }: { base: ListBase }) {
 
   // Échap, croix : fermeture (nouvelle étape « grille ») ; bouton 4 et flèche « précédent » : vrai retour
   // arrière ; bouton 5 et flèche « suivant » : l'étape d'après, s'il y en a une (AUT.6, AUT.17).
-  useEscape(true, () => close(), { onBack: () => window.history.back(), onForward: () => window.history.forward(), canForward: historyHasForward });
+  useEscape(
+    true,
+    () => close(),
+    solo ? { escapeOnly: true } : { onBack: () => window.history.back(), onForward: () => window.history.forward(), canForward: historyHasForward },
+  );
   // Les commandes se cachent (souris immobile, VIEW-33) : la liste ouverte depuis la barre se ferme
   // avec elles, comme le menu des vitesses (VIEW-49).
   useEffect(() => {
@@ -194,6 +203,10 @@ function ViewerOverlay({ base }: { base: ListBase }) {
 
   if (!item) return null;
   const infoItem = barItem ?? item;
+  const panelClass = cn(
+    shown && "absolute inset-x-0 bottom-0 z-30 transition-opacity duration-200",
+    shown && !barShown && "pointer-events-none opacity-0",
+  );
   const searchTag = (name: string) => {
     useSearch.getState().setTerms([name]);
     closeForSearch(); // nouvelle recherche : page 1
@@ -223,7 +236,7 @@ function ViewerOverlay({ base }: { base: ListBase }) {
             {/* Clé avec l'empreinte : la fiche qui passe à un autre fichier (VIEW-25, IMP-60) reçoit un nouveau lecteur. */}
             <MediaStage key={`${item.id}:${item.hash}`} item={item} onClose={() => close()} opening={!navigated} />
           </div>
-          <NotesButton key={`note-${infoItem.id}`} mediaId={infoItem.id} />
+          {!solo && <NotesButton key={`note-${infoItem.id}`} mediaId={infoItem.id} />}
         </ViewerChrome.Provider>
         {/* Médias sans barre de lecture : bouton rond en bas à droite, toujours au même endroit
             (en plein écran, juste au-dessus de la barre du bas qui ne le recouvre jamais). */}
@@ -270,17 +283,11 @@ function ViewerOverlay({ base }: { base: ListBase }) {
         )}
       </div>
       {/* Plein écran : la barre passe par-dessus le média, visible selon `barShown`. */}
-      <BottomPanel
-        item={infoItem}
-        frozen={burst}
-        onSearch={searchTag}
-        barRef={barRef}
-        onMetrics={setPanel}
-        className={cn(
-          shown && "absolute inset-x-0 bottom-0 z-30 transition-opacity duration-200",
-          shown && !barShown && "pointer-events-none opacity-0",
-        )}
-      />
+      {solo ? (
+        <SoloPanel item={infoItem} frozen={burst} barRef={barRef} onMetrics={setPanel} className={panelClass} />
+      ) : (
+        <BottomPanel item={infoItem} frozen={burst} onSearch={searchTag} barRef={barRef} onMetrics={setPanel} className={panelClass} />
+      )}
     </div>
   );
 }

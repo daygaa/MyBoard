@@ -44,8 +44,13 @@ unsafe extern "system" fn alt_space(
 
     // Alt + Espace : « menu clavier » demandé avec la touche Espace (Alt seul : autre chose).
     if msg == WM_SYSCOMMAND && (wparam & 0xFFF0) as u32 == SC_KEYMENU && lparam == isize::from(b' ') {
+        // À la fenêtre concernée seulement (fenêtre principale ou visionneuse seule, VIEW-61).
         if let Some(app) = APP.get() {
-            let _ = app.emit(OPEN_MENU, ());
+            use tauri::Manager;
+            let target = app.webview_windows().into_iter().find(|(_, w)| w.hwnd().is_ok_and(|h| h.0 == hwnd));
+            if let Some((label, _)) = target {
+                let _ = app.emit_to(label.as_str(), OPEN_MENU, ());
+            }
         }
         return 0;
     }

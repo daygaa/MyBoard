@@ -43,18 +43,38 @@ pub fn media_drives(db: &Connection) -> Vec<char> {
         .collect()
 }
 
-/// Confie ces disques à WebView2 (au démarrage, avant le chargement de la page).
-pub fn install(window: &tauri::WebviewWindow, drives: Vec<char>) {
-    if drives.is_empty() {
-        return;
-    }
+/// Disques des médias, retenus au démarrage (même sans fenêtre principale : visionneuse seule, VIEW-61).
+pub fn remember(drives: Vec<char>) {
+    *DRIVES.lock().unwrap() = drives;
+}
+
+/// Confie ces disques à WebView2 (au démarrage, avant le chargement de la page). `reload` : fenêtre ouverte pendant la
+/// séance (GEN-34, VIEW-61), dont la page se charge déjà : elle est renvoyée à cette adresse juste après, pour que le
+/// réglage s'applique (un simple « recharger » rechargeait la page vide du début : fenêtre vide, essais du 19/11).
+pub fn install(window: &tauri::WebviewWindow, drives: Vec<char>, reload: Option<String>) {
     *DRIVES.lock().unwrap() = drives.clone();
-    map(window, drives);
+    map(window, drives, reload);
+}
+
+/// Visionneuse seule (VIEW-61) : tous les disques présents, son fichier et ceux du même dossier pouvant être n'importe
+/// où. La liste des disques des médias (`DRIVES`, fenêtre principale) ne change pas.
+pub fn install_all(window: &tauri::WebviewWindow, reload: Option<String>) {
+    let drives: Vec<char> = ('A'..='Z').filter(|l| std::path::Path::new(&format!("{l}:\\")).exists()).collect();
+    map(window, drives, reload);
 }
 
 /// Adresse directe d'une image ou d'une vidéo (`https://disque-c.myboard/Users/…/a%20b.png`), ou `None` : autre
 /// sorte de média, format converti ou non lu, chemin réseau, disque non confié.
 pub fn file_url(path: &str, kind: &str, ext: &str) -> Option<String> {
+    url(path, kind, ext, true)
+}
+
+/// Comme `file_url`, pour un fichier hors bibliothèque d'une visionneuse seule (tous ses disques sont confiés).
+pub fn any_drive_url(path: &str, kind: &str, ext: &str) -> Option<String> {
+    url(path, kind, ext, false)
+}
+
+fn url(path: &str, kind: &str, ext: &str, media_drive: bool) -> Option<String> {
     let direct = match kind {
         "image" => IMAGES.contains(&ext),
         "video" => VIDEOS.contains(&ext),
@@ -65,7 +85,7 @@ pub fn file_url(path: &str, kind: &str, ext: &str) -> Option<String> {
     }
     let letter = path.chars().next().filter(char::is_ascii_alphabetic)?.to_ascii_uppercase();
     let rest = path.get(1..)?.strip_prefix(":\\")?;
-    if !DRIVES.lock().unwrap().contains(&letter) {
+    if media_drive && !DRIVES.lock().unwrap().contains(&letter) {
         return None;
     }
     let encoded: Vec<String> = rest.split('\\').map(encode).collect();
@@ -86,7 +106,7 @@ fn encode(part: &str) -> String {
 }
 
 #[cfg(windows)]
-fn map(window: &tauri::WebviewWindow, drives: Vec<char>) {
+fn map(window: &tauri::WebviewWindow, drives: Vec<char>, reload: Option<String>) {
     use webview2_com::Microsoft::Web::WebView2::Win32::{COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_ALLOW, ICoreWebView2_3};
     use windows_core::{HSTRING, Interface};
 
@@ -102,9 +122,13 @@ fn map(window: &tauri::WebviewWindow, drives: Vec<char>) {
                     COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_ALLOW,
                 );
             }
+            // Page déjà en train de se charger : chargée de nouveau, réglage compris (même fil, donc juste après lui).
+            if let Some(url) = reload {
+                let _ = core.Navigate(&HSTRING::from(url));
+            }
         }
     });
 }
 
 #[cfg(not(windows))]
-fn map(_window: &tauri::WebviewWindow, _drives: Vec<char>) {}
+fn map(_window: &tauri::WebviewWindow, _drives: Vec<char>, _reload: Option<String>) {}
