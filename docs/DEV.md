@@ -31,6 +31,9 @@ Documents de référence :
 - Code compatible Windows d'abord (chemins, commandes) ; ne jamais supposer Linux.
 - Superpositions : après tout changement de `z-index` ou de position, vérifier chaque élément superposé de la même zone
   (menu burger, en-tête, haut de la grille, menus du clic droit, pop-ins, visionneuse).
+- Écouteurs d'événements (`addEventListener`) : posés UNE fois, dans un effet qui dépend de leur cible, avec une `ref`
+  vers la dernière version de la fonction ; jamais dans un effet sans dépendances : React redessine pendant certains
+  événements (`seeked`…) et un écouteur retiré pendant l'envoi n'est pas appelé (VIEW-72, D-085).
 
 **Bases communes à appliquer à tout nouvel élément** (principes GEN et CTX gardés `[~]` dans la SPEC) :
 - menus du clic droit maison (CTX-01, CTX-02, CTX-03, CTX-18) ; chaque nouvelle section reçoit ses menus à sa création,

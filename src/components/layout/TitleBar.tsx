@@ -2,14 +2,17 @@
 // précédent / suivant (= boutons 4 / 5 de la souris, grisées quand ils ne feraient rien), puis
 // réduire / agrandir / fermer. Toute la barre sert à déplacer la fenêtre (aimantation aux bords
 // comprise), double-clic = agrandir / rétablir (gérés par Tauri : `data-tauri-drag-region`).
-// Toujours visible, visionneuse comprise ; cachée en plein écran.
+// Toujours visible, visionneuse comprise ; cachée en plein écran, d'où elle glisse vers le bas par-dessus le média
+// quand la souris arrive au bord haut de l'écran, puis repart quand elle s'en éloigne (VIEW-69, réponse Q90 A ; les deux
+// visionneuses). En plein écran : pas de déplacement de la fenêtre ni de menu de la fenêtre, et le bouton du milieu
+// quitte le plein écran.
 // Menu de la fenêtre (CTX-13) : mêmes commandes que celui de Windows, au clic droit sur la barre
 // (pas sur ses boutons) et par Alt + Espace (intercepté par le cœur Rust, system_menu.rs).
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { ChevronLeft, ChevronRight, Copy, Minus, Square, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Copy, Minimize2, Minus, Square, X } from "lucide-react";
 
 import { useBackForward } from "@/hooks/useBackForward";
 import { EVENTS, api } from "@/lib/api";
@@ -62,6 +65,38 @@ function useAltSpace(maximized: boolean, fullscreen: boolean) {
   }, []);
 }
 
+/** Plein écran : la souris à moins de EDGE px du bord haut fait descendre la barre ; affichée, elle reste tant que la
+ *  souris ne s'éloigne pas de plus de BUFFER px sous elle (zone tampon, comme la barre du bas, VIEW-18). */
+const EDGE = 4;
+const BUFFER = 60;
+
+function useTopReveal(active: boolean): { shown: boolean; animate: boolean } {
+  const [shown, setShown] = useState(false);
+  // Glissement animé seulement une fois en plein écran : à la bascule, la barre part sans glisser sur le média (VIEW-34).
+  const [animate, setAnimate] = useState(false);
+  useEffect(() => {
+    if (!active) return setAnimate(false);
+    const frame = requestAnimationFrame(() => setAnimate(true));
+    return () => cancelAnimationFrame(frame);
+  }, [active]);
+  useEffect(() => {
+    if (!active) return;
+    const onMove = (e: MouseEvent) => {
+      const bar = document.querySelector('[data-zone="barre-titre"]')?.getBoundingClientRect();
+      setShown((was) => e.clientY <= (was ? (bar?.height ?? 32) + BUFFER : EDGE));
+    };
+    const onLeave = () => setShown(false);
+    window.addEventListener("mousemove", onMove);
+    document.documentElement.addEventListener("mouseleave", onLeave);
+    return () => {
+      window.removeEventListener("mousemove", onMove);
+      document.documentElement.removeEventListener("mouseleave", onLeave);
+      setShown(false);
+    };
+  }, [active]);
+  return { shown, animate };
+}
+
 function ArrowButton({ label, enabled, onClick, children }: { label: string; enabled: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <button
@@ -103,18 +138,27 @@ function WindowButton({ label, onClick, danger, children }: { label: string; onC
 /** `solo` : visionneuse seule (VIEW-61) : le nom de son fichier à la place des flèches de l'historique. */
 export function TitleBar({ solo }: { solo?: string } = {}) {
   const fullscreen = useViewer((s) => s.fullscreenShown);
+  const setFullscreen = useViewer((s) => s.setFullscreen);
   const maximized = useMaximized();
   const can = useBackForward();
   useAltSpace(maximized, fullscreen);
-  if (fullscreen) return null;
+  const top = useTopReveal(fullscreen);
   const window_ = getCurrentWindow();
 
   return (
     <div
       data-zone="barre-titre"
-      data-tauri-drag-region="deep"
-      onContextMenu={(e) => !(e.target as Element).closest("button") && openContextMenu(e, () => windowMenu(maximized))}
-      className="relative z-[130] flex h-[var(--titlebar-h)] shrink-0 items-center border-b border-border bg-[#0d0e12] select-none"
+      data-tauri-drag-region={fullscreen ? undefined : "deep"}
+      onContextMenu={(e) => {
+        if (fullscreen) return e.preventDefault();
+        if (!(e.target as Element).closest("button")) openContextMenu(e, () => windowMenu(maximized));
+      }}
+      className={cn(
+        "z-[130] flex h-[var(--titlebar-h)] shrink-0 items-center border-b border-border bg-[#0d0e12] select-none",
+        fullscreen ? "fixed inset-x-0 top-0" : "relative",
+        fullscreen && top.animate && "transition-transform duration-200 ease-out",
+        fullscreen && !top.shown && "pointer-events-none -translate-y-full",
+      )}
     >
       <div className="flex items-center gap-2 pr-2 pl-3">
         <span className="grid h-4 w-4 place-items-center rounded-full bg-gradient-to-br from-[#e3b75f] to-[#b88838]">
@@ -143,9 +187,15 @@ export function TitleBar({ solo }: { solo?: string } = {}) {
         <WindowButton label="Réduire" onClick={() => void window_.minimize()}>
           <Minus className="h-4 w-4" />
         </WindowButton>
-        <WindowButton label={maximized ? "Niveau inférieur" : "Agrandir"} onClick={() => void window_.toggleMaximize()}>
-          {maximized ? <Copy className="h-3.5 w-3.5 -scale-x-100" /> : <Square className="h-3.5 w-3.5" />}
-        </WindowButton>
+        {fullscreen ? (
+          <WindowButton label="Quitter le plein écran" onClick={() => setFullscreen(false)}>
+            <Minimize2 className="h-4 w-4" />
+          </WindowButton>
+        ) : (
+          <WindowButton label={maximized ? "Niveau inférieur" : "Agrandir"} onClick={() => void window_.toggleMaximize()}>
+            {maximized ? <Copy className="h-3.5 w-3.5 -scale-x-100" /> : <Square className="h-3.5 w-3.5" />}
+          </WindowButton>
+        )}
         <WindowButton label="Fermer" danger onClick={() => void window_.close()}>
           <X className="h-4 w-4" />
         </WindowButton>

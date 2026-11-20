@@ -9,6 +9,14 @@
 //! prêt, ~0,45 s plus tard) ; puis celui de Windows (`GetWindowPlacement` : pixels réels, place « normale » même
 //! agrandie ou réduite), posé aussitôt pour l'exactitude au pixel. Une place hors des écrans branchés est ramenée sur
 //! un écran par Windows lui-même.
+//!
+//! 3e tour (retours 61.4 et 61.7 du 20/11) : une fenêtre calée par Windows (Windows + flèches, ou glissée contre un
+//! bord de l'écran) n'est ni agrandie ni réduite, mais sa place « normale » reste celle d'avant le calage : la place
+//! RÉELLE (`GetWindowRect`) est donc relevée aussi, et c'est elle qui est reposée quand la fenêtre n'est pas agrandie
+//! (avant, la place d'avant le calage était reposée : fenêtre rouverte à 1280×860 au centre si elle n'avait jamais
+//! été déplacée autrement). Le fichier est aussi écrit tout de suite à la fermeture d'une visionneuse seule (MyBoard
+//! s'arrête à la dernière fenêtre fermée, parfois avant la fin du délai de 0,5 s), et en entier ou pas du tout
+//! (fichier temporaire renommé).
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -37,6 +45,10 @@ pub struct Placement {
     width: f64,
     #[serde(default)]
     height: f64,
+    /// Place réelle (gauche, haut, droite, bas ; coordonnées de l'écran, pixels réels) quand la fenêtre n'est ni
+    /// agrandie ni réduite : différente de la place « normale » si Windows l'a calée (retour 61.4).
+    #[serde(default)]
+    screen: Option<[i32; 4]>,
 }
 
 const FILE: &str = "visionneuse-seule.json";
@@ -49,6 +61,10 @@ static LAST: Mutex<Option<Option<Placement>>> = Mutex::new(None);
 static CHANGED: Mutex<Option<Instant>> = Mutex::new(None);
 /// Écriture du fichier déjà prévue.
 static WRITING: AtomicBool = AtomicBool::new(false);
+/// Aspect retenu pas encore écrit dans le fichier.
+static DIRTY: AtomicBool = AtomicBool::new(false);
+/// Une seule écriture à la fois (celle du délai et celle de la fermeture).
+static WRITE_LOCK: Mutex<()> = Mutex::new(());
 
 fn file(root: &Path) -> PathBuf {
     root.join(FILE)
@@ -95,6 +111,7 @@ pub fn remember(root: &Path, window: &WebviewWindow) {
         *last = Some(Some(placement));
     }
     *CHANGED.lock().unwrap() = Some(Instant::now());
+    DIRTY.store(true, Ordering::SeqCst);
     if WRITING.swap(true, Ordering::SeqCst) {
         return;
     }
@@ -109,33 +126,45 @@ pub fn remember(root: &Path, window: &WebviewWindow) {
             std::thread::sleep(WRITE_DELAY - since);
         }
         WRITING.store(false, Ordering::SeqCst);
-        let latest = LAST.lock().unwrap().flatten();
-        if let Some(json) = latest.and_then(|p| serde_json::to_vec(&p).ok())
-            && let Err(e) = std::fs::write(file(&root), json)
-        {
-            eprintln!("[fenêtres] aspect de la visionneuse seule pas écrit : {e}");
-        }
+        flush(&root);
     });
+}
+
+/// Écrit tout de suite l'aspect retenu s'il ne l'est pas encore (aussi à la fermeture d'une visionneuse seule : MyBoard
+/// peut s'arrêter avant la fin du délai, retour 61.7). Fichier temporaire renommé : jamais à moitié écrit.
+pub fn flush(root: &Path) {
+    let _one = WRITE_LOCK.lock().unwrap();
+    if !DIRTY.swap(false, Ordering::SeqCst) {
+        return;
+    }
+    let Some(json) = LAST.lock().unwrap().flatten().and_then(|p| serde_json::to_vec(&p).ok()) else { return };
+    let (path, temp) = (file(root), root.join(format!("{FILE}.tmp")));
+    if let Err(e) = std::fs::write(&temp, json).and_then(|()| std::fs::rename(&temp, &path)) {
+        eprintln!("[fenêtres] aspect de la visionneuse seule pas écrit : {e}");
+    }
 }
 
 #[cfg(windows)]
 fn read(window: &WebviewWindow, previous: Option<Placement>) -> Option<Placement> {
+    use windows_sys::Win32::Foundation::RECT;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetWindowPlacement, IsWindowVisible, SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED, SW_SHOWNORMAL, WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED,
+        GetWindowPlacement, GetWindowRect, IsWindowVisible, SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED, SW_SHOWNORMAL, WINDOWPLACEMENT,
+        WPF_RESTORETOMAXIMIZED,
     };
 
     let hwnd = window.hwnd().ok()?.0;
     // SAFETY : fenêtre vivante (son événement arrive) ; la structure est remplie par Windows.
-    let wp = unsafe {
+    let (wp, real) = unsafe {
         if IsWindowVisible(hwnd) == 0 {
             return None;
         }
         let mut wp: WINDOWPLACEMENT = std::mem::zeroed();
         wp.length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
-        if GetWindowPlacement(hwnd, &mut wp) == 0 {
+        let mut real: RECT = std::mem::zeroed();
+        if GetWindowPlacement(hwnd, &mut wp) == 0 || GetWindowRect(hwnd, &mut real) == 0 {
             return None;
         }
-        wp
+        (wp, real)
     };
     let shown = wp.showCmd as i32;
     // Réduite : elle se rouvrira comme avant (agrandie ou non) ; une nouvelle fenêtre ne s'ouvre jamais réduite.
@@ -144,18 +173,23 @@ fn read(window: &WebviewWindow, previous: Option<Placement>) -> Option<Placement
     if r.right <= r.left || r.bottom <= r.top {
         return None;
     }
-    let mut placement = Placement { left: r.left, top: r.top, right: r.right, bottom: r.bottom, maximized, x: 0.0, y: 0.0, width: 0.0, height: 0.0 };
-    // Relevé de Tauri : seulement à la place normale (agrandie ou réduite, ce sont d'autres mesures) ; sinon le
-    // précédent, s'il est de la même place.
+    let mut placement =
+        Placement { left: r.left, top: r.top, right: r.right, bottom: r.bottom, maximized, x: 0.0, y: 0.0, width: 0.0, height: 0.0, screen: None };
+    // Relevés de Tauri et place réelle : seulement ni agrandie ni réduite (calée par Windows comprise : c'est sa vraie
+    // place) ; sinon les précédents, s'ils sont de la même place normale.
     if shown == SW_SHOWNORMAL {
+        if real.right <= real.left || real.bottom <= real.top {
+            return None;
+        }
         let scale = window.scale_factor().ok().filter(|s| *s > 0.0)?;
         let (corner, inner) = (window.outer_position().ok()?, window.inner_size().ok()?);
         placement.x = f64::from(corner.x) / scale;
         placement.y = f64::from(corner.y) / scale;
         placement.width = f64::from(inner.width) / scale;
         placement.height = f64::from(inner.height) / scale;
+        placement.screen = Some([real.left, real.top, real.right, real.bottom]);
     } else if let Some(p) = previous.filter(|p| (p.left, p.top, p.right, p.bottom) == (r.left, r.top, r.right, r.bottom)) {
-        (placement.x, placement.y, placement.width, placement.height) = (p.x, p.y, p.width, p.height);
+        (placement.x, placement.y, placement.width, placement.height, placement.screen) = (p.x, p.y, p.width, p.height, p.screen);
     }
     Some(placement)
 }
@@ -163,9 +197,21 @@ fn read(window: &WebviewWindow, previous: Option<Placement>) -> Option<Placement
 #[cfg(windows)]
 fn apply(window: &WebviewWindow, p: Placement) {
     use windows_sys::Win32::Foundation::RECT;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{SW_SHOWMAXIMIZED, SW_SHOWNORMAL, SetWindowPlacement, WINDOWPLACEMENT};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SW_SHOWMAXIMIZED, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER, SetWindowPlacement, SetWindowPos, WINDOWPLACEMENT,
+    };
 
     let Ok(hwnd) = window.hwnd() else { return };
+    // Ni agrandie ni réduite : sa place réelle (calée par Windows comprise, retour 61.4).
+    if !p.maximized
+        && let Some([left, top, right, bottom]) = p.screen
+    {
+        // SAFETY : fenêtre vivante ; simple changement de place et de taille.
+        unsafe {
+            SetWindowPos(hwnd.0, std::ptr::null_mut(), left, top, right - left, bottom - top, SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+        }
+        return;
+    }
     // SAFETY : fenêtre vivante, structure complète.
     unsafe {
         let mut wp: WINDOWPLACEMENT = std::mem::zeroed();

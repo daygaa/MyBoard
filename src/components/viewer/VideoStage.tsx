@@ -13,6 +13,9 @@
 // Rotation d'affichage (VIEW-60 : MKV, WebM, AVI, GIF…) : vidéo, GIF et miniature tournés sur place, sous-titres droits.
 // GIF animé (VIEW-54, useGifVideo.ts) : le GIF s'affiche tout de suite, sa vidéo prend le relais au même instant ;
 // pas de son (M sans effet), boucle propre au GIF.
+// Passage abîmé au milieu d'une vidéo lisible (VIEW-67 : la fenêtre s'arrête à la première image qu'elle ne sait pas
+// décoder, là où l'app Photos passe outre) : sauté, la vidéo reprend à l'image clé suivante (en lecture ou en pause
+// comme avant), avec un badge bref ; « Vidéo illisible » seulement si le fichier ne se lit pas du tout.
 // Défilement rapide (rafale, burst.ts, retour AUT.7.5) : seulement la miniature (ni lecture, ni son, ni ffprobe, ni
 // conversion du GIF) ; à l'arrêt, tout démarre et la miniature reste jusqu'à la 1re image (ou au GIF).
 
@@ -37,6 +40,7 @@ import { PlayerBadge, SPEED_BADGE_MS, usePlayerBadge } from "./PlayerBadge";
 import { SubtitleOverlay, subtitleBox, useSubtitles } from "./Subtitles";
 import { useGifVideo } from "./useGifVideo";
 import { ANIM_MS, useZoom, type Size } from "./useZoom";
+import { clock } from "./ProgressBar";
 import { BAR_HEIGHT, FLOAT_GAP, VideoControls } from "./VideoControls";
 import { ViewerChrome } from "./viewerChrome";
 import { ZoomBadge } from "./ZoomBadge";
@@ -110,6 +114,13 @@ export function VideoStage({ item, onClose, fallback }: { item: MediaItem; onClo
     staleTime: Infinity,
   });
   const gif = useGifVideo(item.id, isGif && !light);
+  /** Une image de la vidéo a été décodée : le fichier se lit (VIEW-67). Reprise après un passage abîmé sauté, et
+   *  dernier instant visé (les sauts vont toujours plus loin). */
+  const decoded = useRef(false);
+  const resume = useRef<{ at: number; play: boolean } | null>(null);
+  const skipped = useRef(0);
+  /** Début du passage abîmé en cours de saut (badge). */
+  const damaged = useRef(0);
   // Vidéo en pause dont le fichier vient d'être tourné (VIEW-60) : rechargée, elle reste en pause (retour 60.3).
   const [paused] = useState(() => startsPaused(item));
   useEffect(() => clearStartsPaused(item), [item]);
@@ -214,10 +225,32 @@ export function VideoStage({ item, onClose, fallback }: { item: MediaItem; onClo
           autoPlay={!isGif && !paused}
           playsInline
           // 1re image prête : la miniature part à l'image suivante (la vidéo est déjà dessinée dessous).
-          onLoadedData={() => fromBurst && requestAnimationFrame(() => setPainted(true))}
-          onError={() => {
+          onLoadedData={() => {
+            decoded.current = true;
+            if (fromBurst) requestAnimationFrame(() => setPainted(true));
+          }}
+          onError={(e) => {
+            const v = e.currentTarget;
+            // Passage abîmé (VIEW-67) : rechargée, la vidéo reprend à l'image clé suivante (ou 1 s plus loin).
+            if (!isGif && decoded.current && v.error?.code === MediaError.MEDIA_ERR_DECODE) {
+              const from = Math.max(v.currentTime, skipped.current);
+              const next = (keyframes ?? NO_KEYFRAMES).find((k) => k > from + 0.05) ?? from + 1;
+              if (Number.isFinite(v.duration) && next < v.duration) {
+                // Nouveau passage (pas la suite du saut précédent) : son début, pour le badge.
+                if (!skipped.current || from > skipped.current + 0.5) damaged.current = from;
+                skipped.current = next;
+                resume.current = { at: next, play: !v.paused || (resume.current?.play ?? false) };
+                showBadge(`Passage illisible sauté (${clock(damaged.current)} → ${clock(next)})`);
+                v.load();
+                return;
+              }
+            }
             if (!isGif && item.fileUrl && !viaProtocol) setViaProtocol(true);
             else setFailed(true);
+          }}
+          // Retour avant un passage sauté : les sauts repartent de là où la vidéo est lue (VIEW-67).
+          onSeeking={(e) => {
+            if (e.currentTarget.currentTime < skipped.current - 0.01) skipped.current = 0;
           }}
           onContextMenu={(e) => {
             const video = e.currentTarget;
@@ -230,6 +263,14 @@ export function VideoStage({ item, onClose, fallback }: { item: MediaItem; onClo
             if (isGif) {
               setNatural((n) => (n.w > 0 || v.videoWidth === 0 ? n : { w: v.videoWidth, h: v.videoHeight }));
               return gif.onVideoReady(v);
+            }
+            // Reprise après un passage abîmé sauté (VIEW-67).
+            const back = resume.current;
+            if (back) {
+              resume.current = null;
+              v.currentTime = back.at;
+              if (back.play) void v.play().catch(() => {});
+              else v.pause();
             }
             // Piste image illisible (le son seul passerait) : même message que l'échec.
             if (v.videoWidth === 0) setFailed(true);

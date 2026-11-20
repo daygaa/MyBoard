@@ -3,6 +3,17 @@
 Format : une entrée par tâche livrée, la plus récente en haut. Les IDs renvoient à `docs/SPEC.md`.
 La colonne « Backup » renvoie au dossier `Backups/vX` correspondant.
 
+## Lot R9, 3e tour : place des fenêtres calées, sauts rapides, passages abîmés sautés, barre de titre en plein écran (20/11/2026) — Backup v154
+
+SPEC : VIEW-61, VIEW-66 à VIEW-70, VIEW-72 `[~]` ; décision D-085.
+
+- Une visionneuse seule calée avec Windows + flèches (ou contre un bord de l'écran) se rouvre à cette place.
+- Vidéos lentes à décoder : un clic ou un glissement dans la barre montre une image tout de suite, puis l'image exacte.
+- Un passage abîmé au milieu d'une vidéo est sauté au lieu d'arrêter la lecture.
+- Vidéo finie : un clic dans la barre la relance ; boucle activée : le repère ne reste plus bloqué à la fin.
+- Plein écran : la barre de titre descend quand la souris touche le bord haut de l'écran.
+- GIF : la vidéo qui prend le relais repart au même instant que le GIF.
+
 ## Lot R9, 2e tour : visionneuse seule plus rapide, à sa place, dans l'ordre de l'Explorateur (20/11/2026) — Backup v153
 
 SPEC : VIEW-61 `[~]` (retours 61.1 à 61.6, réponses Q82 à Q86) ; décision D-084.

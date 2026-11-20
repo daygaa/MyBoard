@@ -6,6 +6,10 @@
 //! Sur une fenêtre sans barre de titre, la page (WebView2) recouvre tout : Tauri pose sur le bord
 //! haut une petite fenêtre invisible qui reçoit ses clics et les transmet à la fenêtre MyBoard
 //! (`TAURI_DRAG_RESIZE_BORDERS`). Le double-clic est donc intercepté sur elle.
+//!
+//! En plein écran, cette petite fenêtre est cachée (VIEW-69) : sur une fenêtre qui n'était pas agrandie (visionneuse
+//! seule), elle restait sur les 4 px du haut de l'écran, où la page ne recevait plus la souris (barre de titre qui ne
+//! descendait pas) et où le plein écran pouvait être redimensionné.
 
 /// Branche l'interception (une fois, au démarrage, depuis le fil de la fenêtre).
 #[cfg(windows)]
@@ -30,6 +34,27 @@ pub fn install(window: &tauri::WebviewWindow) -> tauri::Result<()> {
 pub fn install(_window: &tauri::WebviewWindow) -> tauri::Result<()> {
     Ok(())
 }
+
+/// Bord haut caché (plein écran) ou remis.
+#[cfg(windows)]
+pub fn set_hidden(window: &tauri::WebviewWindow, hidden: bool) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowExW, SW_HIDE, SW_SHOWNA, ShowWindowAsync};
+
+    let wide = |text: &str| text.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let (class, name) = (wide("TAURI_DRAG_RESIZE_BORDERS"), wide("TAURI_DRAG_RESIZE_WINDOW"));
+    let Ok(parent) = window.hwnd() else { return };
+    // SAFETY : recherche d'une fenêtre enfant de la fenêtre vivante de MyBoard, noms terminés par 0 ; changement de
+    // visibilité demandé sans attendre son fil.
+    unsafe {
+        let border = FindWindowExW(parent.0, std::ptr::null_mut(), class.as_ptr(), name.as_ptr());
+        if !border.is_null() {
+            ShowWindowAsync(border, if hidden { SW_HIDE } else { SW_SHOWNA });
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn set_hidden(_window: &tauri::WebviewWindow, _hidden: bool) {}
 
 /// Double-clic sur le bord haut = agrandir la fenêtre MyBoard (comme le bouton carré ou un
 /// double-clic sur une barre de titre de Windows, animation comprise).

@@ -2232,6 +2232,27 @@ outils de test vivaient dans un dossier temporaire qui change à chaque session,
 - Adresse directe des fichiers (`directUrl`, D-053) suivie de `?v=<empreinte>` : un fichier tourné garde son chemin,
   la fenêtre ne doit pas reprendre l'ancien.
 
+## D-085 — Visionneuse seule et lecteur, 3e tour : place réelle, sauts, passages abîmés, plein écran (lot R9, 20/11/2026)
+
+- VIEW-61 (61.4, 61.7) : `visionneuse-seule.json` garde aussi `screen` (rectangle réel, `GetWindowRect`) quand la
+  fenêtre n'est ni agrandie ni réduite ; il est reposé par `SetWindowPos`. `rcNormalPosition` (place « normale » de
+  Windows) ne sert plus qu'à une fenêtre agrandie : il ne suit pas le calage de Windows (Windows + flèches, bord de
+  l'écran). Écriture aussi à `WindowEvent::Destroyed` (`placement::flush`), par un fichier `.tmp` renommé.
+- VIEW-66 : `ProgressBar` classe une vidéo « lente » (devinée : > 1920×1080 et images clés espacées d'au moins 1,5 s ;
+  mesurée : dernier saut exact > 500 ms) ; lente, un clic saute d'abord juste après l'image clé qui précède, puis à
+  l'instant exact, et un glissement suit les images clés sans limite d'écart.
+- VIEW-72 : écouteurs d'événements de la vidéo posés une fois (effet dépendant de `video`, `ref` vers la dernière
+  fonction). Un effet sans dépendances retire et repose l'écouteur à chaque dessin ; or React redessine PENDANT certains
+  événements (`seeked`) : l'écouteur était sauté. Règle ajoutée à `docs/DEV.md`.
+- VIEW-67 : erreur de décodage (`MEDIA_ERR_DECODE`) d'une vidéo dont une image a déjà été décodée : rechargement
+  (`load()`), puis reprise à l'image clé suivante (lues par ffprobe ; sinon 1 s plus loin), en lecture ou en pause ; les
+  sauts vont toujours plus loin, sauf retour en arrière de l'utilisateur. Pas de conversion (trop lourde pour ce cas rare).
+- VIEW-69 : en plein écran, la barre de titre est `fixed` par-dessus la visionneuse, cachée par `translate` ; la petite
+  fenêtre `TAURI_DRAG_RESIZE_BORDERS` de Tauri est cachée (`ShowWindowAsync`) pendant le plein écran
+  (`window_border::set_hidden`, appelé par `set_viewer_fullscreen`).
+- VIEW-70 : relais du GIF par sa vidéo : saut 0,25 s plus loin que l'horloge du GIF, lecture lancée quand le GIF y
+  arrive ; un saut plus long que la marge est refait une fois avec une marge de sa durée.
+
 ## D-084 — Visionneuse seule, 2e tour : démarrage, aspect retenu, ordre de l'Explorateur (lot R9, 20/11/2026)
 
 - VIEW-61, retour 61.1 : `solo_open` ne renvoie plus que la fiche du fichier (et la liste de la grille, Q85 B) ; la liste

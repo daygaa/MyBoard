@@ -162,7 +162,11 @@ fn build_solo(app: &AppHandle, label: &str, file: &Path, when: When) -> tauri::R
     let closed = label.to_string();
     let watched = window.clone();
     window.on_window_event(move |event| match event {
-        WindowEvent::Destroyed => super::forget_window(&closed),
+        WindowEvent::Destroyed => {
+            super::forget_window(&closed);
+            // Aspect retenu écrit avant un éventuel arrêt de MyBoard (dernière fenêtre fermée, retour 61.7).
+            super::placement::flush(&root);
+        }
         WindowEvent::Moved(_) | WindowEvent::Resized(_) => super::placement::remember(&root, &watched),
         _ => {}
     });

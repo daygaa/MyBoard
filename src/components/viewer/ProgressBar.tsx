@@ -5,6 +5,16 @@
 // restait figée tout le glissement). Glissement rapide : juste après l'image clé qui précède le curseur (`keyframes`,
 // lues par ffprobe : presque rien à décoder, 62 à 65 ms par saut sur une vidéo 4K HEVC), puis l'image exacte quand il
 // s'arrête ; glissement lent : l'image exacte ; au relâchement, l'instant exact.
+// Vidéo lente à décoder (VIEW-66 : AV1 2560×1440 à 60 i/s, une image clé toutes les 2,5 s : un saut exact décode
+// jusqu'à 149 images) : un clic montre d'abord l'image clé qui précède, puis l'image exacte ; un glissement, même lent,
+// suit les images clés, puis l'image exacte quand il s'arrête. « Lente » : le dernier saut exact a duré plus de SLOW_MS, ou,
+// d'avance, une vidéo plus grande que 1920×1080 aux images clés espacées d'au moins 1,5 s.
+// Vidéo arrivée à sa fin (en pause) : un clic dans la barre la relance (VIEW-68, réponse Q89 : pas un glissement).
+// Repère et remplissage écrits à chaque image pendant la lecture, et aussi après chaque saut, pause, fin ou reprise
+// (VIEW-72 : boucle activée, curseur glissé jusqu'à la fin : la vidéo repartait au début, le repère restait à la fin).
+// Cause (mesurée le 20/11) : l'écouteur `seeked` qui lance le saut en attente était retiré et reposé à chaque dessin de
+// la barre ; or la barre se redessine pendant ce même événement : il n'était jamais appelé, et un saut en attente au
+// relâchement restait bloqué. Il est maintenant posé une fois.
 
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 
@@ -18,6 +28,14 @@ const MAX_SNAP = 2;
 const FAST = 3;
 /** Curseur immobile depuis 150 ms pendant un glissement rapide : image exacte. */
 const SETTLE_MS = 150;
+/** Saut exact plus long : la vidéo est lente à décoder (VIEW-66 ; 1080p mesurée à 300-360 ms : pas lente). */
+const SLOW_MS = 500;
+
+/** Vidéo lente à décoder, devinée d'avance : plus grande que 1920×1080, images clés espacées d'au moins 1,5 s (moyenne). */
+function slowGuess(video: HTMLVideoElement, keyframes: number[]): boolean {
+  if (keyframes.length < 2 || video.videoWidth * video.videoHeight <= 1920 * 1080) return false;
+  return (keyframes[keyframes.length - 1] - keyframes[0]) / (keyframes.length - 1) >= 1.5;
+}
 
 /** Temps en secondes → « 1:05 » (0 s compris). */
 export function clock(seconds: number): string {
@@ -25,7 +43,7 @@ export function clock(seconds: number): string {
 }
 
 /** Temps visé pendant le glissement : juste après l'image clé qui précède `time` (si elle est proche). */
-function snap(time: number, keyframes: number[]): number {
+function snap(time: number, keyframes: number[], far = MAX_SNAP): number {
   let lo = 0;
   let hi = keyframes.length - 1;
   let found = -1;
@@ -36,7 +54,7 @@ function snap(time: number, keyframes: number[]): number {
       lo = mid + 1;
     } else hi = mid - 1;
   }
-  if (found < 0 || time - keyframes[found] > MAX_SNAP) return time;
+  if (found < 0 || time - keyframes[found] > far) return time;
   return Math.min(time, keyframes[found] + AFTER_KEY);
 }
 
@@ -48,60 +66,95 @@ export function ProgressBar({ video, keyframes }: { video: HTMLVideoElement; key
   /** Saut en attente (le prochain à lancer) et s'il termine le glissement ; glissement : image clé visée, vitesse du
    *  curseur (secondes de vidéo par seconde), dernier temps et moment, minuterie de l'arrêt. */
   const seeks = useRef({ pending: null as number | null, final: false, moved: false, key: null as number | null, speed: 0, time: 0, at: 0, settle: 0 });
+  /** Saut exact en cours : son départ (VIEW-66) ; vidéo lente à décoder ; vidéo finie au moment du clic (VIEW-68). */
+  const slow = useRef({ exactSince: 0, measured: false, ended: false });
   const duration = video.duration || 0;
   const played = duration ? ((drag ?? video.currentTime) / duration) * 100 : 0;
   const fillRef = useRef<HTMLDivElement>(null);
   const dotRef = useRef<HTMLDivElement>(null);
+  /** Repère et remplissage écrits directement (sans redessiner la barre). */
+  const paint = () => {
+    const d = video.duration || 0;
+    const at = d ? `${(Math.min(d, dragRef.current ?? video.currentTime) / d) * 100}%` : "0%";
+    if (fillRef.current) fillRef.current.style.width = at;
+    if (dotRef.current) dotRef.current.style.left = at;
+  };
   const showDrag = (time: number | null) => {
     dragRef.current = time;
     setDrag(time);
+    paint();
   };
 
   // Pendant la lecture, le repère avance à chaque image affichée (retour VIS.4) ; deux styles écrits, sans
-  // redessiner la barre. Pendant un glissement, il suit le curseur.
+  // redessiner la barre. Pendant un glissement, il suit le curseur. Hors lecture, il est réécrit à l'image qui suit
+  // chaque événement de la vidéo (VIEW-72).
   useEffect(() => {
     let frame = 0;
     const tick = () => {
-      const d = video.duration || 0;
-      const at = d ? `${((dragRef.current ?? video.currentTime) / d) * 100}%` : "0%";
-      if (fillRef.current) fillRef.current.style.width = at;
-      if (dotRef.current) dotRef.current.style.left = at;
-      if (!video.paused) frame = requestAnimationFrame(tick);
+      paint();
+      frame = video.paused ? 0 : requestAnimationFrame(tick);
     };
     const start = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(tick);
     };
-    video.addEventListener("play", start);
-    if (!video.paused) start();
+    const events = ["play", "pause", "seeking", "seeked", "timeupdate", "ended", "loadedmetadata"];
+    for (const name of events) video.addEventListener(name, start);
+    start();
     return () => {
       cancelAnimationFrame(frame);
-      video.removeEventListener("play", start);
+      for (const name of events) video.removeEventListener(name, start);
     };
   }, [video]);
 
+  /** Vidéo lente à décoder : mesurée, sinon devinée (VIEW-66). */
+  const isSlow = () => slow.current.measured || slowGuess(video, keyframes);
   // Lance le saut en attente quand le précédent est terminé (le dernier demandé seulement).
   const flush = () => {
     const s = seeks.current;
-    if (video.seeking || s.pending === null) return;
+    if (video.seeking) return;
+    const since = slow.current.exactSince;
+    if (since) {
+      slow.current.exactSince = 0;
+      slow.current.measured = performance.now() - since > SLOW_MS;
+    }
+    if (s.pending === null) return;
     const time = s.pending;
     s.pending = null;
     if (s.final) {
       s.final = false;
       showDrag(null);
     }
-    if (Math.abs(video.currentTime - time) > 0.001) video.currentTime = time;
+    if (Math.abs(video.currentTime - time) > 0.001) {
+      // Saut exact (pas juste après une image clé) : sa durée est mesurée.
+      if (time !== snap(time, keyframes, Infinity)) slow.current.exactSince = performance.now();
+      video.currentTime = time;
+    }
   };
+  const flushRef = useRef(flush);
   useEffect(() => {
-    video.addEventListener("seeked", flush);
-    return () => video.removeEventListener("seeked", flush);
+    flushRef.current = flush;
   });
+  useEffect(() => {
+    const onSeeked = () => flushRef.current();
+    video.addEventListener("seeked", onSeeked);
+    return () => video.removeEventListener("seeked", onSeeked);
+  }, [video]);
   useEffect(() => () => clearTimeout(seeks.current.settle), []);
   const request = (time: number, final = false) => {
     const s = seeks.current;
     s.pending = time;
     s.final = final;
     flush();
+  };
+  /** Vidéo lente : l'image clé qui précède d'abord (presque rien à décoder), puis l'image exacte (VIEW-66). */
+  const requestTwice = (time: number, final = false) => {
+    const key = snap(time, keyframes, Infinity);
+    if (key < time - 0.05) {
+      request(key);
+      Object.assign(seeks.current, { pending: time, final: final || seeks.current.final });
+      flush();
+    } else request(time, final);
   };
   /** Glissement : vite, l'image clé qui précède le curseur quand il en atteint une nouvelle (jamais en arrière), puis
    *  l'image exacte dès qu'il s'arrête ; lentement, l'image exacte sous le curseur (retour du 06/11 : en mêlant les
@@ -116,8 +169,9 @@ export function ProgressBar({ video, keyframes }: { video: HTMLVideoElement; key
     s.at = now;
     showDrag(time);
     clearTimeout(s.settle);
-    if (s.speed > FAST) {
-      const key = snap(time, keyframes);
+    const lagging = isSlow();
+    if (s.speed > FAST || lagging) {
+      const key = snap(time, keyframes, lagging ? Infinity : MAX_SNAP);
       // Seulement une image clé devant l'image affichée, dans le sens du mouvement : jamais de retour en arrière.
       const ahead = forward ? key > video.currentTime + 0.001 : key < video.currentTime - 0.001;
       if (key !== s.key && ahead) {
@@ -148,8 +202,10 @@ export function ProgressBar({ video, keyframes }: { video: HTMLVideoElement; key
         const s = seeks.current;
         const time = timeAt(e).time;
         Object.assign(s, { moved: false, key: null, speed: 0, time, at: performance.now() });
-        // Clic : saut à l'instant exact, tout de suite.
-        request(time);
+        slow.current.ended = video.ended;
+        // Clic : saut à l'instant exact, tout de suite (vidéo lente : l'image clé qui précède d'abord).
+        if (isSlow()) requestTwice(time);
+        else request(time);
       }}
       onPointerMove={(e) => {
         const at = timeAt(e);
@@ -160,6 +216,9 @@ export function ProgressBar({ video, keyframes }: { video: HTMLVideoElement; key
       }}
       onPointerUp={(e) => {
         clearTimeout(seeks.current.settle);
+        // Simple clic sur une vidéo arrivée à sa fin : elle repart de là (VIEW-68).
+        if (!seeks.current.moved && slow.current.ended && duration) void video.play().catch(() => {});
+        slow.current.ended = false;
         if (!seeks.current.moved || !duration) return;
         // Fin du glissement : l'instant exact sous le curseur ; le repère le suit jusqu'au saut.
         request(timeAt(e).time, true);

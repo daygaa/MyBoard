@@ -13,8 +13,10 @@ export const ViewerChrome = createContext({ bottomInset: 0, idle: false, lift: 0
 
 /** Éléments sous la souris qui gardent les commandes à l'écran malgré l'immobilité (VIEW-48) :
  *  barre de lecture (et son menu des vitesses), notes, flèches, croix, barre du bas (et ses listes),
- *  menus ouverts (liste des dossiers du bouton Dossier, FOLD-09 ; menu du clic droit). */
+ *  menus ouverts (liste des dossiers du bouton Dossier, FOLD-09 ; menu du clic droit) ; barre de titre descendue en
+ *  plein écran (VIEW-69). */
 export const KEEP_SHOWN = [
+  '[data-zone="barre-titre"]',
   '[data-zone="visionneuse.lecteur"]',
   '[data-zone^="visionneuse.note"]',
   '[data-zone="visionneuse.precedent"]',

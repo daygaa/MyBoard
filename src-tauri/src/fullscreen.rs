@@ -60,8 +60,13 @@ pub fn set_viewer_fullscreen(window: tauri::WebviewWindow, on: bool) -> Result<(
     let switch = SWITCH.fetch_add(1, Ordering::SeqCst) + 1;
     LEAVING.store(!on, Ordering::SeqCst);
     FULLSCREEN.store(on, Ordering::SeqCst);
+    // Bord de redimensionnement de Tauri : caché en plein écran (VIEW-69, `window_border.rs`).
+    if on {
+        crate::window_border::set_hidden(&window, true);
+    }
     let result = window.set_fullscreen(on).map_err(|e| e.to_string());
     if !on {
+        crate::window_border::set_hidden(&window, false);
         caption_back_later(&window, switch);
     }
     result
