@@ -197,7 +197,10 @@ export function VideoStage({ item, onClose, fallback }: { item: MediaItem; onClo
             src={mediaUrl(item)}
             alt=""
             draggable={false}
-            onLoad={() => {
+            onLoad={(e) => {
+              // Fichier hors bibliothèque (visionneuse seule, retour 61.2) : dimensions inconnues jusque-là, lues sur le GIF.
+              const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
+              setNatural((n) => (n.w > 0 || w === 0 ? n : { w, h }));
               gif.onGifLoad();
               setGifShown(true);
             }}
@@ -222,8 +225,12 @@ export function VideoStage({ item, onClose, fallback }: { item: MediaItem; onClo
           }}
           onLoadedMetadata={(e) => {
             const v = e.currentTarget;
-            // GIF : ses dimensions restent celles du GIF (la vidéo a parfois 1 px de plus, non montré).
-            if (isGif) return gif.onVideoReady(v);
+            // GIF : ses dimensions restent celles du GIF (la vidéo a parfois 1 px de plus, non montré) ; celles de la
+            // vidéo seulement si le GIF ne les a pas encore données (fichier hors bibliothèque, retour 61.2).
+            if (isGif) {
+              setNatural((n) => (n.w > 0 || v.videoWidth === 0 ? n : { w: v.videoWidth, h: v.videoHeight }));
+              return gif.onVideoReady(v);
+            }
             // Piste image illisible (le son seul passerait) : même message que l'échec.
             if (v.videoWidth === 0) setFailed(true);
             else setNatural((n) => (n.w === v.videoWidth && n.h === v.videoHeight ? n : { w: v.videoWidth, h: v.videoHeight }));

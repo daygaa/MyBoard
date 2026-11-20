@@ -259,6 +259,7 @@ pub fn run() {
             tag_rules::delete_parent,
             tag_rules::create_tag,
             solo::solo_open,
+            solo::solo_list,
             solo::solo_page,
             solo::solo_refresh,
             solo::solo_detail,

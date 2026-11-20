@@ -380,6 +380,10 @@ export type ImportSnapshot = {
   undoable: boolean;
 };
 
+/** Liste de la grille transmise à une visionneuse seule (« Ouvrir dans une nouvelle fenêtre », réponse Q85 B) : la
+ *  demande (`ListBase`, voir stores/viewer.ts) et la place du média. */
+export type SoloGrid = { base: Omit<ListQuery, "page"> & { solo?: boolean }; index: number };
+
 export const api = {
   listMedia: (query: ListQuery) => invoke<ListPage>("list_media", { query }),
   stats: () => invoke<Stats>("library_stats"),
@@ -447,14 +451,17 @@ export const api = {
   /** `quarters` : quarts de tour dans le sens horaire, 1 à 3 (VIEW-60, retour 60.7 : écrits d'un coup). */
   rotateMedia: (id: number, quarters: number) => invoke<MediaItem>("rotate_media", { id, quarters }),
   // Visionneuse seule (VIEW-61) : fichiers du dossier (hors bibliothèque : numéros négatifs) ; GEN-34.
-  soloOpen: () => invoke<{ index: number; total: number; item: MediaItem }>("solo_open"),
+  // Le média tout de suite ; ouverte depuis la grille (Q85 B) : sa liste et la place du média.
+  soloOpen: () => invoke<{ item: MediaItem; grid: SoloGrid | null }>("solo_open"),
+  /** Place du fichier ouvert dans la liste de son dossier, et le nombre de fichiers (retour 61.1 : après le média). */
+  soloList: () => invoke<{ index: number; total: number }>("solo_list"),
   soloPage: (page: number, pageSize: number) => invoke<ListPage>("solo_page", { page, pageSize }),
   soloRefresh: () => invoke<number>("solo_refresh"),
   soloDetail: (id: number) => invoke<{ path: string; createdAt: number | null } | null>("solo_detail", { id }),
   soloDelete: (id: number) => invoke<void>("solo_delete", { id }),
   soloShowInLibrary: (id: number) => invoke<void>("solo_show_in_library", { id }),
   takeMediaToShow: () => invoke<MediaItem | null>("take_media_to_show"),
-  openInNewWindow: (id: number) => invoke<void>("open_in_new_window", { id }),
+  openInNewWindow: (id: number, grid?: SoloGrid) => invoke<void>("open_in_new_window", { id, grid: grid ?? null }),
   defaultIsMyboard: (ext: string) => invoke<boolean>("default_is_myboard", { ext }),
   screenDpi: () => invoke<number | null>("screen_dpi"),
   setViewerFullscreen: (on: boolean) => invoke<void>("set_viewer_fullscreen", { on }),

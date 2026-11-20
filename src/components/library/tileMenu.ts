@@ -20,14 +20,15 @@ import { folderIdOf } from "@/lib/router";
 import { deleteMedia } from "@/stores/deletion";
 import { isFavorite, setFavorite } from "@/stores/favorites";
 import { addToSelection, isSelecting, removeFromSelection, startSelection } from "@/stores/selection";
-import { useViewer } from "@/stores/viewer";
+import { gridBase, useViewer } from "@/stores/viewer";
 import { deleteEntry } from "./DeleteDialog";
 import { deleteSelectionEntry, favoritesEntry, folderEntry, removeFromFolderEntry, type SelectionContext } from "./selectionMenu";
 
 export function tileMenu(item: MediaItem, index: number, pageSize: number, selection?: SelectionContext, mine = false): MenuEntry[] {
   const favorite = isFavorite(item.id, item.favorite);
   const open: MenuItem = { label: "Ouvrir avec l'application par défaut", run: () => openFile(item) };
-  const newWindow = newWindowEntry(item, mine, open);
+  // Nouvelle fenêtre : ← → y suivent la grille au moment du clic (réponse Q85 B).
+  const newWindow = newWindowEntry(item, mine, open, { base: gridBase(pageSize), index });
   const folder = folderIdOf(window.location.hash);
   const folderName = cachedFolders().find((f) => f.id === folder)?.name ?? "";
   return [

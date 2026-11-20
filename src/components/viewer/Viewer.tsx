@@ -1,6 +1,7 @@
 // Visionneuse plein écran (VIEW-01 à VIEW-07), apparence v8.
 // - Fermer : Échap, bouton 4 de la souris, croix, clic sur le fond (VIEW-02, VIEW-03) ; le
-//   bouton 5 fait l'inverse du bouton 4 (VIEW-30, chemin tenu par stores/viewer.ts).
+//   bouton 5 fait l'inverse du bouton 4 (VIEW-30, chemin tenu par stores/viewer.ts). Visionneuse seule (VIEW-61) :
+//   Échap ou la croix de la barre de titre ferment sa fenêtre ; ni croix ici, ni fermeture au clic sur le fond.
 // - Précédent / suivant (flèches écran et clavier) sans couture entre les pages (VIEW-04).
 // - En fermant, la grille montre la page du média regardé (VIEW-05).
 // - La page derrière ne défile pas (VIEW-06).
@@ -23,7 +24,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 
 import { SoloPanel } from "@/components/solo/SoloPanel";
-import { closeSoloWindow } from "@/components/solo/solo";
+import { closeSoloWindow, SOLO_WINDOW } from "@/components/solo/solo";
 import { closeContextMenu, useContextMenu } from "@/lib/contextMenu";
 import { hasModalLayer, historyHasForward, useEscape } from "@/lib/escape";
 import { scroller } from "@/lib/scroller";
@@ -55,6 +56,7 @@ const DOCK_GAP = 8;
 /** Glissement des boutons, au même rythme que le dépliage de la barre (BottomPanel) ; garde les
  *  fondus habituels (survol, masquage VIEW-33). */
 const SLIDE = "transform 200ms ease-out, opacity 150ms ease, background-color 150ms ease";
+const noop = () => {};
 
 function ViewerOverlay({ base }: { base: ListBase }) {
   const index = useViewer((s) => s.index);
@@ -72,7 +74,7 @@ function ViewerOverlay({ base }: { base: ListBase }) {
   if (!burst && barItem !== item) setBarItem(item);
   const { show, setFullscreen, closeForSearch } = useViewer.getState();
   // Visionneuse seule (VIEW-61) : la fermer ferme sa fenêtre ; ni note, ni tags, ni historique.
-  const solo = base.solo === true;
+  const solo = SOLO_WINDOW;
   const close = () => (solo ? closeSoloWindow() : useViewer.getState().close());
   const pageAt = usePageAt();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -231,10 +233,12 @@ function ViewerOverlay({ base }: { base: ListBase }) {
           {/* Ouverture (VIEW-41) : seul le média apparaît en fondu avec un léger zoom ; le fond
               noir, la barre du bas et les boutons sont là dès la première image (la galerie ne
               se voit plus derrière). Ce cadre n'est pas recréé d'un média à l'autre : l'effet ne
-              joue qu'à l'ouverture. */}
-          <div className="mb-zoom-in absolute inset-0">
+              joue qu'à l'ouverture. Visionneuse seule : pas d'effet, le média paraît dès qu'il est
+              prêt (retour 61.1 : le fondu partait d'une image invisible, 0,18 s de plus). */}
+          <div className={cn(!solo && "mb-zoom-in", "absolute inset-0")}>
             {/* Clé avec l'empreinte : la fiche qui passe à un autre fichier (VIEW-25, IMP-60) reçoit un nouveau lecteur. */}
-            <MediaStage key={`${item.id}:${item.hash}`} item={item} onClose={() => close()} opening={!navigated} />
+            {/* Visionneuse seule : un clic sur le fond ne ferme pas la fenêtre (retour 61.3). */}
+            <MediaStage key={`${item.id}:${item.hash}`} item={item} onClose={solo ? noop : () => close()} opening={!navigated} />
           </div>
           {!solo && <NotesButton key={`note-${infoItem.id}`} mediaId={infoItem.id} />}
         </ViewerChrome.Provider>
@@ -247,16 +251,19 @@ function ViewerOverlay({ base }: { base: ListBase }) {
             style={{ bottom: chrome.bottomInset + FLOAT_GAP, transform: roundShift, transition: SLIDE }}
           />
         )}
-        <button
-          type="button"
-          data-zone="visionneuse.fermer"
-          onClick={() => close()}
-          aria-label={fullscreen ? "Quitter le plein écran et la visionneuse" : "Fermer (Échap)"}
-          title={fullscreen ? "Quitter le plein écran et la visionneuse" : "Fermer (Échap)"}
-          className={cn(ROUND_BUTTON, "top-4 right-4", idleClass(idle))}
-        >
-          <X className="h-5 w-5" />
-        </button>
+        {/* Visionneuse seule : pas de croix ici (retour 61.6) ; Échap ou la croix de la barre de titre ferment. */}
+        {!solo && (
+          <button
+            type="button"
+            data-zone="visionneuse.fermer"
+            onClick={() => close()}
+            aria-label={fullscreen ? "Quitter le plein écran et la visionneuse" : "Fermer (Échap)"}
+            title={fullscreen ? "Quitter le plein écran et la visionneuse" : "Fermer (Échap)"}
+            className={cn(ROUND_BUTTON, "top-4 right-4", idleClass(idle))}
+          >
+            <X className="h-5 w-5" />
+          </button>
+        )}
         {index > 0 && (
           <button
             type="button"

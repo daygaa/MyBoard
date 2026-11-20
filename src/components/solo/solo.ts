@@ -9,9 +9,10 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import { runExternal } from "@/components/viewer/externalOpen";
-import { api, type MediaItem } from "@/lib/api";
+import { api, type MediaItem, type SoloGrid } from "@/lib/api";
 import type { MenuItem } from "@/lib/contextMenu";
 import { queryClient } from "@/lib/queryClient";
+import { useViewer } from "@/stores/viewer";
 
 /** Cette fenêtre est-elle une visionneuse seule ? */
 export const SOLO_WINDOW = getCurrentWindow().label.startsWith("seule-");
@@ -36,16 +37,23 @@ export async function myboardDefault(item: Pick<MediaItem, "kind" | "ext">): Pro
   return viewable(item) ? api.defaultIsMyboard(item.ext).catch(() => false) : false;
 }
 
-export function openInNewWindow(item: MediaItem) {
-  void runExternal("Ouvrir dans une nouvelle fenêtre", () => api.openInNewWindow(item.id));
+/** « Ouvrir dans une nouvelle fenêtre » : ← → de la nouvelle fenêtre suivent la liste de la grille au moment du clic
+ *  (réponse Q85 B) : `grid` depuis une vignette ; depuis la visionneuse de la fenêtre principale, sa liste à elle. */
+export function openInNewWindow(item: MediaItem, grid?: SoloGrid) {
+  const { open, base, index, item: shown } = useViewer.getState();
+  const list = grid ?? (open && base && !base.solo && shown?.id === item.id ? { base, index } : undefined);
+  void runExternal("Ouvrir dans une nouvelle fenêtre", () => api.openInNewWindow(item.id, list));
 }
 
 /** Entrée « Ouvrir dans une nouvelle fenêtre », ou « Ouvrir avec l'application par défaut » quand MyBoard l'est
- *  (`mine`) ; `null` pour un son ou un document. `open` : l'action « Ouvrir avec l'application par défaut ». */
-export function newWindowEntry(item: MediaItem, mine: boolean, open: MenuItem): MenuItem | null {
+ *  (`mine`) ; `null` pour un son ou un document. `open` : l'action « Ouvrir avec l'application par défaut ».
+ *  `grid` : liste de la grille et place du média (menu d'une vignette). */
+export function newWindowEntry(item: MediaItem, mine: boolean, open: MenuItem, grid?: SoloGrid): MenuItem | null {
   if (!viewable(item)) return null;
   const off = SOLO_WINDOW || item.missing === true || item.offline === true;
-  return mine ? { ...open, disabled: off || open.disabled } : { label: "Ouvrir dans une nouvelle fenêtre", disabled: off, run: () => openInNewWindow(item) };
+  return mine
+    ? { ...open, disabled: off || open.disabled }
+    : { label: "Ouvrir dans une nouvelle fenêtre", disabled: off, run: () => openInNewWindow(item, grid) };
 }
 
 /** « Voir dans la bibliothèque » (réponse Q71 C) : la fenêtre principale ouvre ce média dans sa visionneuse. */

@@ -155,6 +155,8 @@ pub fn start(app: AppHandle, db_path: PathBuf) {
     let _ = APP.set(app.clone());
     let spawned = std::thread::Builder::new().name("verification-fichiers".into()).spawn(move || {
         crate::thumbs::lower_thread_priority();
+        // Seulement avec la fenêtre principale (pas pour une visionneuse seule, retour 61.1).
+        crate::solo::windows::wait_main();
         if let Err(e) = watch::check(&app, &db_path) {
             eprintln!("[vérification] {e:#}");
             update(&app, |s| s.state.running = false);

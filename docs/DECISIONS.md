@@ -2232,6 +2232,30 @@ outils de test vivaient dans un dossier temporaire qui change à chaque session,
 - Adresse directe des fichiers (`directUrl`, D-053) suivie de `?v=<empreinte>` : un fichier tourné garde son chemin,
   la fenêtre ne doit pas reprendre l'ancien.
 
+## D-084 — Visionneuse seule, 2e tour : démarrage, aspect retenu, ordre de l'Explorateur (lot R9, 20/11/2026)
+
+- VIEW-61, retour 61.1 : `solo_open` ne renvoie plus que la fiche du fichier (et la liste de la grille, Q85 B) ; la liste
+  du dossier est lue ensuite par `solo_list` (hors du fil des commandes, une seule lecture à la fois : `LISTING`) ; la
+  page montre le média aussitôt (place 0 sur 1), puis sa vraie place. Fabrication des miniatures et vérification des
+  fichiers (LIB-05, LIB-14) attendent la 1re ouverture de la fenêtre principale (`solo::windows::wait_main`) ; les
+  services eux-mêmes sont créés comme avant. Code de la fenêtre principale dans un morceau à part
+  (`lazy(() => import("./App"))`). Pas d'effet d'ouverture (`mb-zoom-in`) dans la visionneuse seule.
+- 61.4 : `solo/placement.rs`, fichier `visionneuse-seule.json` du dossier de données : place normale de Windows
+  (`GetWindowPlacement`), état agrandi, et le même aspect pour Tauri (coin de la fenêtre, taille du contenu, unités
+  logiques, relevés à la place normale). La fenêtre est créée directement à cet aspect (`x`, `y`, `width`, `height`,
+  `maximized` de sa configuration), puis `SetWindowPlacement` la pose au pixel près (créée cachée, elle ne paraissait
+  qu'une fois WebView2 prêt, ~0,45 s plus tard). Retenu à chaque `Moved` / `Resized`, sauf en plein écran
+  (`is_fullscreen`) ; écrit 0,5 s après le dernier changement.
+- 61.5 : `solo/explorer.rs` : fenêtres de l'Explorateur (`IShellWindows`), leur vue (`QueryService(SID_STopLevelBrowser)`,
+  `QueryActiveShellView`, `IFolderView2`), dossier comparé par son chemin (casse ignorée), éléments dans l'ordre de la vue
+  (`Items(SVGIO_ALLVIEW | SVGIO_FLAG_VIEWORDER)`) ; plusieurs fenêtres : celle où le fichier est sélectionné
+  (`SVGIO_SELECTION`). COM sur un fil à part. Crate `windows` : partie `Win32_System_Ole` en plus. Sans fenêtre de
+  l'Explorateur : `StrCmpLogicalW` (la comparaison de l'Explorateur), plus `name_key`.
+- Q85 B : `open_in_new_window(id, grid)` ; `grid` = la demande de la grille ou de la visionneuse (`ListBase`) et la place
+  du média, gardée telle quelle par la fenêtre (`Opened.grid`) et rendue par `solo_open` ; la page navigue alors avec
+  `list_media`, comme la grille. Ce qui fait d'une fenêtre une visionneuse seule (pas de tags, de note…) vient de son
+  nom (`SOLO_WINDOW`) ; `base.solo` ne dit plus que la source de la liste (dossier).
+
 ## D-083 — Visionneuse seule et un seul MyBoard par bibliothèque (lot R9, 19/11/2026)
 
 - GEN-34 (réponse Q63 A) : au lancement, avant Tauri, `solo/instance.rs` prend un « mutex nommé » de Windows propre au

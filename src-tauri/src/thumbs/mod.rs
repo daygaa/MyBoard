@@ -133,6 +133,8 @@ impl ThumbService {
                     [status::TODO, status::NO_FFMPEG],
                 );
             }
+            // Miniatures à faire : seulement avec la fenêtre principale (pas pour une visionneuse seule, retour 61.1).
+            crate::solo::windows::wait_main();
             let workers = std::thread::available_parallelism().map_or(2, |n| n.get() / 2).clamp(1, 6);
             for index in 0..workers {
                 let shared = shared.clone();

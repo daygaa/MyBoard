@@ -17,7 +17,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Check, Copy, ExternalLink, FolderOpen, FolderPlus, LibraryBig, Printer, RotateCcw, RotateCw, Star, Trash2 } from "lucide-react";
 
 import { folderListLabel, folderPickEntries } from "@/components/folders/folderMenus";
-import { myboardDefault, showInLibrary } from "@/components/solo/solo";
+import { myboardDefault, showInLibrary, SOLO_WINDOW } from "@/components/solo/solo";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { api, canRotate, shownSize, type MediaItem } from "@/lib/api";
 import { openContextMenu, openMenuAt } from "@/lib/contextMenu";
@@ -111,7 +111,7 @@ function useShortcuts(actions: ActionDef[]) {
 }
 
 export function InfoBar({ item, children }: { item: MediaItem; children: ReactNode }) {
-  const solo = useViewer((s) => s.base?.solo === true);
+  const solo = SOLO_WINDOW;
   const { data: detail } = useQuery({ queryKey: ["media-detail", item.id], queryFn: () => api.mediaDetail(item.id), enabled: !solo });
   // Visionneuse seule : chemin et date de création lus sur le fichier ; dimensions lues par la fenêtre (hors bibliothèque).
   const { data: soloDetail } = useQuery({ queryKey: ["solo-detail", item.id], queryFn: () => api.soloDetail(item.id), enabled: solo });

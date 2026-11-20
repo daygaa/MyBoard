@@ -3,14 +3,20 @@
 //! - Une image ou une vidéo ouverte depuis l'Explorateur (double clic, « Ouvrir avec ») ou par « Ouvrir dans une
 //!   nouvelle fenêtre » s'ouvre dans une fenêtre à part, la « visionneuse seule » : le média, sans rien de ce qui touche
 //!   la base (tags, notes, favoris, dossiers). Une nouvelle fenêtre à chaque fichier (réponse Q72 B du 19/11) ; les
-//!   flèches passent aux autres images et vidéos du même dossier (Q69 A), dans l'ordre des noms de l'Explorateur.
+//!   flèches passent aux autres images et vidéos du même dossier (Q69 A), dans l'ordre de la fenêtre de l'Explorateur
+//!   ouverte sur ce dossier, sinon dans l'ordre de ses noms (retour 61.5, Q84 A : `explorer.rs`). Ouverte par « Ouvrir
+//!   dans une nouvelle fenêtre » : elles suivent la grille au moment du clic (Q85 B : même liste, `grid`).
+//! - Le média s'affiche d'abord (`solo_open`) ; la liste du dossier est lue ensuite (`solo_list`), sans le retarder
+//!   (retour 61.1).
 //! - Un fichier hors de la bibliothèque reçoit un numéro NÉGATIF (−1, −2…), valable jusqu'à la fermeture de MyBoard :
 //!   la visionneuse et les commandes du média (`media://`, copier, tourner…) le traitent comme un média, sans la base.
 //!   Un fichier de la bibliothèque garde sa fiche (numéro positif) : tourner met aussi sa vignette à jour (Q70 B), et
 //!   « Voir dans la bibliothèque » l'ouvre dans la fenêtre principale (Q71 C).
 
 pub mod default_app;
+pub mod explorer;
 pub mod instance;
+pub mod placement;
 pub mod windows;
 
 use std::collections::HashMap;
@@ -19,7 +25,7 @@ use std::sync::{LazyLock, Mutex};
 
 use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, State, Window};
+use tauri::{AppHandle, Emitter, Manager, State, Window};
 
 use crate::AppState;
 use crate::formats::{self, Kind};
@@ -38,10 +44,13 @@ struct Loose {
     rotation: i64,
 }
 
-/// Fenêtre de visionneuse seule : fichier ouvert, puis la liste de son dossier (numéros, bibliothèque comprise).
+/// Fenêtre de visionneuse seule : fichier ouvert, puis la liste de son dossier (numéros, bibliothèque comprise) ; ou,
+/// ouverte par « Ouvrir dans une nouvelle fenêtre », la liste de la grille au moment du clic (`ListBase` et place du
+/// média, réponse Q85 B), gardée telle quelle pour la page.
 struct Opened {
     file: PathBuf,
     list: Option<Vec<i64>>,
+    grid: Option<serde_json::Value>,
 }
 
 #[derive(Default)]
@@ -52,6 +61,9 @@ struct Registry {
 }
 
 static REGISTRY: LazyLock<Mutex<Registry>> = LazyLock::new(|| Mutex::new(Registry::default()));
+
+/// Une seule lecture de dossier à la fois : la page demande sa liste et ses pages presque en même temps.
+static LISTING: Mutex<()> = Mutex::new(());
 
 /// Média à montrer dans la bibliothèque, demandé avant que la fenêtre principale soit prête (« Voir dans la
 /// bibliothèque » quand elle était fermée).
@@ -154,37 +166,97 @@ fn library_id(db: &Connection, path: &Path) -> Option<i64> {
         .flatten()
 }
 
-/// Images et vidéos du dossier du fichier, dans l'ordre des noms de l'Explorateur (FILT-09) ; le fichier ouvert y est
+/// Même fichier pour Windows (casse ignorée).
+fn same_file(a: &Path, b: &Path) -> bool {
+    a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+}
+
+/// Images et vidéos du dossier du fichier : dans l'ordre de la fenêtre de l'Explorateur ouverte sur ce dossier
+/// (retour 61.5), sinon dans l'ordre des noms de l'Explorateur (FILT-09, réponse Q84 A) ; le fichier ouvert y est
 /// toujours, même s'il a disparu entre-temps du dossier.
-fn folder_list(db: &Connection, file: &Path) -> Vec<i64> {
+fn folder_list(state: &AppState, file: &Path) -> Vec<i64> {
+    let shown = explorer::view_order(file).and_then(|paths| {
+        let mut paths: Vec<PathBuf> = paths.into_iter().filter(|p| viewable_kind(p).is_some()).collect();
+        // Le fichier ouvert, écrit comme à l'ouverture (même numéro hors bibliothèque).
+        let at = paths.iter().position(|p| same_file(p, file))?;
+        paths[at] = file.to_path_buf();
+        Some(paths)
+    });
+    let paths = shown.unwrap_or_else(|| by_name(file));
+    let db = state.db.lock().unwrap();
+    paths.iter().filter_map(|p| library_id(&db, p).or_else(|| register(p))).collect()
+}
+
+/// Images et vidéos du dossier du fichier, dans l'ordre des noms de l'Explorateur (comparaison de Windows lui-même :
+/// chiffres lus comme des nombres, tirets ignorés…).
+fn by_name(file: &Path) -> Vec<PathBuf> {
     let mut paths: Vec<PathBuf> = file
         .parent()
         .and_then(|dir| std::fs::read_dir(dir).ok())
-        .map(|entries| entries.flatten().map(|e| e.path()).filter(|p| viewable_kind(p).is_some() && p.is_file()).collect())
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter(|e| e.file_type().is_ok_and(|t| !t.is_dir()))
+                .map(|e| e.path())
+                .filter(|p| viewable_kind(p).is_some())
+                .collect()
+        })
         .unwrap_or_default();
     if !paths.iter().any(|p| p == file) && file.is_file() {
         paths.push(file.to_path_buf());
     }
-    let key = |p: &PathBuf| crate::db::name_key::name_key(&p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
-    paths.sort_by_cached_key(key);
-    paths.iter().filter_map(|p| library_id(db, p).or_else(|| register(p))).collect()
+    sort_like_explorer(&mut paths);
+    paths
+}
+
+/// Tri par nom comme l'Explorateur (`StrCmpLogicalW`, sa propre comparaison).
+#[cfg(windows)]
+fn sort_like_explorer(paths: &mut [PathBuf]) {
+    use std::os::windows::ffi::OsStrExt;
+    use ::windows::Win32::UI::Shell::StrCmpLogicalW;
+    use ::windows::core::PCWSTR;
+
+    let wide = |p: &PathBuf| -> Vec<u16> { p.file_name().unwrap_or_default().encode_wide().chain([0]).collect() };
+    let mut keyed: Vec<(Vec<u16>, PathBuf)> = paths.iter().map(|p| (wide(p), p.clone())).collect();
+    // SAFETY : deux textes terminés par un zéro, vivants pendant l'appel.
+    keyed.sort_by(|a, b| unsafe { StrCmpLogicalW(PCWSTR(a.0.as_ptr()), PCWSTR(b.0.as_ptr())) }.cmp(&0));
+    for (slot, (_, path)) in paths.iter_mut().zip(keyed) {
+        *slot = path;
+    }
+}
+
+#[cfg(not(windows))]
+fn sort_like_explorer(paths: &mut [PathBuf]) {
+    paths.sort_by_cached_key(|p| crate::db::name_key::name_key(&p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
+}
+
+/// Fichier de la fenêtre, et la liste de son dossier si elle est déjà lue.
+fn opened(label: &str) -> Result<(PathBuf, Option<Vec<i64>>), String> {
+    let reg = REGISTRY.lock().unwrap();
+    let opened = reg.windows.get(label).ok_or("Fenêtre de visionneuse inconnue.")?;
+    Ok((opened.file.clone(), opened.list.clone()))
 }
 
 /// Liste du dossier de la fenêtre (lue une fois, relue après une suppression).
 fn list_of(state: &AppState, label: &str) -> Result<(Vec<i64>, PathBuf), String> {
-    let file = {
-        let reg = REGISTRY.lock().unwrap();
-        let opened = reg.windows.get(label).ok_or("Fenêtre de visionneuse inconnue.")?;
-        if let Some(list) = &opened.list {
-            return Ok((list.clone(), opened.file.clone()));
-        }
-        opened.file.clone()
-    };
-    let list = folder_list(&state.db.lock().unwrap(), &file);
+    if let (file, Some(list)) = opened(label)? {
+        return Ok((list, file));
+    }
+    let _one = LISTING.lock().unwrap();
+    let (file, list) = opened(label)?;
+    if let Some(list) = list {
+        return Ok((list, file));
+    }
+    let list = folder_list(state, &file);
     if let Some(opened) = REGISTRY.lock().unwrap().windows.get_mut(label) {
         opened.list = Some(list.clone());
     }
     Ok((list, file))
+}
+
+/// Numéro du fichier : sa fiche de la bibliothèque, sinon son numéro hors bibliothèque.
+fn file_id(state: &AppState, file: &Path) -> Result<i64, String> {
+    library_id(&state.db.lock().unwrap(), file).or_else(|| register(file)).ok_or_else(|| format!("Fichier introuvable : {}", file.display()))
 }
 
 /// Fiches des numéros donnés, dans cet ordre (bibliothèque : depuis la base ; hors bibliothèque : le registre).
@@ -195,9 +267,9 @@ fn items(state: &AppState, ids: &[i64]) -> Result<Vec<MediaItem>, String> {
     Ok(ids.iter().filter_map(|&id| if id < 0 { loose_item(id) } else { from_db.remove(&id) }).collect())
 }
 
-/// Nouvelle fenêtre de visionneuse seule : son fichier.
-pub fn remember_window(label: &str, file: PathBuf) {
-    REGISTRY.lock().unwrap().windows.insert(label.to_string(), Opened { file, list: None });
+/// Nouvelle fenêtre de visionneuse seule : son fichier, et la liste de la grille si elle vient de là (Q85 B).
+pub fn remember_window(label: &str, file: PathBuf, grid: Option<serde_json::Value>) {
+    REGISTRY.lock().unwrap().windows.insert(label.to_string(), Opened { file, list: None, grid });
 }
 
 pub fn forget_window(label: &str) {
@@ -207,39 +279,73 @@ pub fn forget_window(label: &str) {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SoloOpen {
-    pub index: u64,
-    pub total: u64,
     pub item: MediaItem,
+    /// Ouverte depuis la grille (Q85 B) : sa liste (`base`) et la place du média (`index`).
+    pub grid: Option<serde_json::Value>,
 }
 
-/// Ouverture d'une visionneuse seule : son fichier, sa place dans la liste du dossier.
+/// Ouverture d'une visionneuse seule : la fiche de son fichier, tout de suite (la liste du dossier vient après).
 #[tauri::command]
 pub async fn solo_open(window: Window, state: State<'_, AppState>) -> Result<SoloOpen, String> {
-    let (list, file) = list_of(&state, window.label())?;
-    let id = library_id(&state.db.lock().unwrap(), &file).or_else(|| register(&file)).ok_or_else(|| format!("Fichier introuvable : {}", file.display()))?;
-    let index = list.iter().position(|&i| i == id).unwrap_or(0);
-    let item = items(&state, &[list.get(index).copied().unwrap_or(id)])?.pop().ok_or("Fichier introuvable.")?;
-    Ok(SoloOpen { index: index as u64, total: list.len() as u64, item })
+    let (file, grid) = {
+        let reg = REGISTRY.lock().unwrap();
+        let opened = reg.windows.get(window.label()).ok_or("Fenêtre de visionneuse inconnue.")?;
+        (opened.file.clone(), opened.grid.clone())
+    };
+    let id = file_id(&state, &file)?;
+    let item = items(&state, &[id])?.pop().ok_or("Fichier introuvable.")?;
+    Ok(SoloOpen { item, grid })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SoloList {
+    pub index: u64,
+    pub total: u64,
+}
+
+/// Place du fichier ouvert dans la liste de son dossier, et le nombre de fichiers (lus après l'affichage du média).
+#[tauri::command]
+pub async fn solo_list(window: Window, app: AppHandle) -> Result<SoloList, String> {
+    let label = window.label().to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let (list, file) = list_of(&state, &label)?;
+        let id = file_id(&state, &file)?;
+        let index = list.iter().position(|&i| i == id).unwrap_or(0);
+        Ok(SoloList { index: index as u64, total: list.len() as u64 })
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Page de la liste du dossier (même découpage que la grille : la visionneuse navigue de la même façon).
 #[tauri::command]
-pub async fn solo_page(window: Window, state: State<'_, AppState>, page: u32, page_size: u32) -> Result<ListPage, String> {
-    let (list, _) = list_of(&state, window.label())?;
-    let total = list.len() as u64;
-    let (page, page_count, page_size) = paging(total, page_size, page);
-    let start = ((page - 1) * page_size) as usize;
-    let ids: Vec<i64> = list.iter().skip(start).take(page_size as usize).copied().collect();
-    Ok(ListPage { items: items(&state, &ids)?, total, page, page_count, page_size })
+pub async fn solo_page(window: Window, app: AppHandle, page: u32, page_size: u32) -> Result<ListPage, String> {
+    let label = window.label().to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let (list, _) = list_of(&state, &label)?;
+        let total = list.len() as u64;
+        let (page, page_count, page_size) = paging(total, page_size, page);
+        let start = ((page - 1) * page_size) as usize;
+        let ids: Vec<i64> = list.iter().skip(start).take(page_size as usize).copied().collect();
+        Ok(ListPage { items: items(&state, &ids)?, total, page, page_count, page_size })
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Liste du dossier à relire (après une suppression) ; renvoie le nouveau nombre de fichiers.
 #[tauri::command]
-pub async fn solo_refresh(window: Window, state: State<'_, AppState>) -> Result<u64, String> {
-    if let Some(opened) = REGISTRY.lock().unwrap().windows.get_mut(window.label()) {
+pub async fn solo_refresh(window: Window, app: AppHandle) -> Result<u64, String> {
+    let label = window.label().to_string();
+    if let Some(opened) = REGISTRY.lock().unwrap().windows.get_mut(&label) {
         opened.list = None;
     }
-    Ok(list_of(&state, window.label())?.0.len() as u64)
+    tauri::async_runtime::spawn_blocking(move || Ok(list_of(&app.state::<AppState>(), &label)?.0.len() as u64))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[derive(Serialize)]
@@ -250,16 +356,26 @@ pub struct SoloDetail {
     pub created_at: Option<i64>,
 }
 
-/// Chemin et date de création du fichier d'un média (bibliothèque ou non).
+/// Chemin et date de création du fichier d'un média : celle de la bibliothèque pour un de ses médias (la même que
+/// dans la fenêtre principale), sinon celle du fichier.
 #[tauri::command]
 pub async fn solo_detail(state: State<'_, AppState>, id: i64) -> Result<Option<SoloDetail>, String> {
-    let path = if id < 0 {
-        loose_path(id).map(|(p, ..)| p)
+    let (path, known) = if id < 0 {
+        (loose_path(id).map(|(p, ..)| p), None)
     } else {
-        state.db.lock().unwrap().query_row("SELECT path FROM media WHERE id = ?1", [id], |r| r.get::<_, String>(0)).optional().map_err(|e| e.to_string())?.map(PathBuf::from)
+        let row = state
+            .db
+            .lock()
+            .unwrap()
+            .query_row("SELECT path, file_created_at FROM media WHERE id = ?1", [id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1)?)))
+            .optional()
+            .map_err(|e| e.to_string())?;
+        row.map_or((None, None), |(path, created)| (Some(PathBuf::from(path)), created))
     };
     Ok(path.map(|path| {
-        let created_at = std::fs::metadata(&path).ok().and_then(|m| m.created().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64);
+        let created_at = known.or_else(|| {
+            std::fs::metadata(&path).ok().and_then(|m| m.created().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64)
+        });
         SoloDetail { path: path.to_string_lossy().into_owned(), created_at }
     }))
 }
@@ -290,10 +406,16 @@ pub async fn take_media_to_show(state: State<'_, AppState>) -> Result<Option<Med
     Ok(media_rows(&state.db.lock().unwrap(), &[id]).map_err(|e| e.to_string())?.pop())
 }
 
-/// « Ouvrir dans une nouvelle fenêtre » (GEN-34) : visionneuse seule sur le fichier du média.
+/// « Ouvrir dans une nouvelle fenêtre » (GEN-34) : visionneuse seule sur le fichier du média ; ← → y suivent la liste
+/// de la grille au moment du clic (`grid` : `ListBase` et place du média, réponse Q85 B).
 #[tauri::command]
-pub async fn open_in_new_window(app: AppHandle, state: State<'_, AppState>, id: i64) -> Result<(), crate::media::OpenFailure> {
+pub async fn open_in_new_window(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: i64,
+    grid: Option<serde_json::Value>,
+) -> Result<(), crate::media::OpenFailure> {
     let path = crate::media::existing_path(&state, id)?;
-    windows::open_solo(&app, path, windows::When::Later);
+    windows::open_solo(&app, path, windows::When::Later, grid);
     Ok(())
 }

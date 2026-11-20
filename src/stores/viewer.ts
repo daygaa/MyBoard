@@ -20,6 +20,13 @@ import { useSearch } from "./search";
 /** `solo` : visionneuse seule (VIEW-61), sur les fichiers du dossier au lieu des résultats de la bibliothèque. */
 export type ListBase = Omit<ListQuery, "page"> & { solo?: boolean };
 
+/** Demande de la grille affichée (vue, recherche, tri, page) : la visionneuse y navigue. */
+export function gridBase(pageSize: number): ListBase {
+  const { kinds, sort, seed } = useLibrary.getState();
+  const { terms, file } = useSearch.getState();
+  return { kinds, terms, file, sort, seed, pageSize, ...scopeOf(location.hash) };
+}
+
 /** Échec d'une ouverture externe (VIEW-28) : action, code d'erreur Windows, message. */
 export type ExternalError = { action: string; code: number | null; message: string };
 
@@ -143,11 +150,9 @@ export const useViewer = create<ViewerState>()((set, get) => {
     burst: false,
     natural: null,
     openAt: (index, item, pageSize) => {
-      const { kinds, sort, seed } = useLibrary.getState();
-      const { terms, file } = useSearch.getState();
       // Même vue que la grille (favoris, dossier, nom de fichier cherché, SRCH-26) : précédent /
       // suivant restent dans ces résultats.
-      get().openIn(index, item, { kinds, terms, file, sort, seed, pageSize, ...scopeOf(location.hash) });
+      get().openIn(index, item, gridBase(pageSize));
     },
     openIn: (index, item, base) => {
       // Nouvelle étape de l'historique : ce média ouvert (avec la recherche du moment).

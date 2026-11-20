@@ -109,5 +109,7 @@ privé `docs/suivi/donnees-test.md` (hors dépôt).
 `fullscreen.rs` (plein écran sans barre de titre Windows), `window_border.rs` (double-clic sur le bord haut de la
 fenêtre), `webview_settings.rs` (menu et raccourcis du navigateur coupés), `clipboard_text.rs` (texte du
 presse-papiers), `system_menu.rs` (menu de la fenêtre, Alt + Espace), `test_screen.rs`, `solo/` (visionneuse seule
-VIEW-61 : fenêtres « seule-N », fichiers hors bibliothèque à numéro négatif ; un seul MyBoard par bibliothèque GEN-34)) · `src/` (React :
+VIEW-61 : fenêtres « seule-N », fichiers hors bibliothèque à numéro négatif ; `placement.rs` : aspect retenu,
+fichier `visionneuse-seule.json` du dossier de données ; `explorer.rs` : ordre de l'Explorateur ; un seul MyBoard
+par bibliothèque GEN-34 ; miniatures et vérification des fichiers seulement une fois la fenêtre principale ouverte)) · `src/` (React :
 `components/{layout,library,import,search,tags,tagmanager,folders,notes,viewer,ui}`, `stores/`, `hooks/`, `lib/`).

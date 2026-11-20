@@ -8,7 +8,7 @@ import { queryClient } from "@/lib/queryClient";
 import { deleteMedia } from "@/stores/deletion";
 import { useViewer } from "@/stores/viewer";
 import { runExternal } from "./externalOpen";
-import { closeSoloWindow, refreshSoloList } from "@/components/solo/solo";
+import { closeSoloWindow, refreshSoloList, SOLO_WINDOW } from "@/components/solo/solo";
 import { itemAt, pageQuery } from "./navigation";
 
 /** Le fichier lui-même dans le presse-papiers ; « Copié » s'affiche sur le bouton (VIEW-35). */
@@ -84,7 +84,7 @@ async function showAfterRemoval(item: MediaItem) {
   if (base.solo) await refreshSoloList();
   const pageOf = (i: number) => queryClient.fetchQuery(pageQuery(base, i));
   let page = await pageOf(index);
-  if (page.total === 0) return base.solo ? closeSoloWindow() : useViewer.getState().close({ replace: true });
+  if (page.total === 0) return SOLO_WINDOW ? closeSoloWindow() : useViewer.getState().close({ replace: true });
   const next = Math.min(index, page.total - 1);
   if (next !== index) page = await pageOf(next);
   const found = itemAt(page, next);

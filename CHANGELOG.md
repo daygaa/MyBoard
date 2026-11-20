@@ -3,6 +3,17 @@
 Format : une entrée par tâche livrée, la plus récente en haut. Les IDs renvoient à `docs/SPEC.md`.
 La colonne « Backup » renvoie au dossier `Backups/vX` correspondant.
 
+## Lot R9, 2e tour : visionneuse seule plus rapide, à sa place, dans l'ordre de l'Explorateur (20/11/2026) — Backup v153
+
+SPEC : VIEW-61 `[~]` (retours 61.1 à 61.6, réponses Q82 à Q86) ; décision D-084.
+
+- Une image ou une vidéo ouverte depuis l'Explorateur s'affiche plus tôt : MyBoard ne vérifie plus la bibliothèque et ne
+  fabrique plus les miniatures tant que la fenêtre principale n'est pas ouverte.
+- Les GIF hors bibliothèque s'affichent ; un clic sur le fond ne ferme plus la fenêtre ; plus de croix ronde.
+- Une nouvelle visionneuse seule reprend la place et la taille de la précédente (agrandie si elle l'était).
+- ← → suivent l'ordre de la fenêtre de l'Explorateur ouverte sur le dossier ; depuis MyBoard (« Ouvrir dans une nouvelle
+  fenêtre »), l'ordre de la grille.
+
 ## Lot R9 : visionneuse seule, un seul MyBoard par bibliothèque (19/11/2026) — Backup v152
 
 SPEC : VIEW-61, GEN-34 `[~]` ; FUT-16, FUT-17 (à réfléchir) ; décision D-083.
