@@ -476,7 +476,10 @@ export const api = {
   /** Image d'un GIF à `seconds` dans le presse-papiers (VIEW-54). */
   copyGifFrame: (id: number, seconds: number) => invoke<void>("copy_gif_frame", { id, seconds }),
   /** Vidéo d'un GIF (convertie si besoin, VIEW-54) : adresse relative à passer à `gifVideoUrl`. */
-  prepareGif: (id: number) => invoke<string>("prepare_gif", { id }),
+  /** Vidéo d'un GIF : adresse `media://` relative et, si possible, lue directement sur le disque (VIEW-70). */
+  /** Son d'un passage abîmé (VIEW-67) : 48 000 échantillons par seconde, 2 voies, f32 entrelacés. */
+  passageAudio: (id: number, from: number, to: number) => invoke<ArrayBuffer>("passage_audio", { id, from, to }),
+  prepareGif: (id: number) => invoke<{ path: string; direct: string | null }>("prepare_gif", { id }),
   /** Sous-titres d'une vidéo (VIEW-52) : fichiers à côté, puis pistes intégrées. */
   videoSubtitles: (id: number) => invoke<SubTrack[]>("video_subtitles", { id }),
   /** Temps des images clés d'une vidéo (glissement du curseur, VIEW-55). */

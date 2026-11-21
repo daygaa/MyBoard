@@ -6,7 +6,7 @@
 // tout à droite (VIEW-18).
 // GIF (VIEW-54) : mêmes commandes, son grisé, boucle à part.
 
-import { useContext, useEffect, useReducer, type RefObject } from "react";
+import { useContext, useEffect, useReducer, useState, type RefObject } from "react";
 import { Captions, Pause, Play, Repeat, Volume1, Volume2, VolumeX } from "lucide-react";
 
 import { VIDEO_SHORTCUTS } from "@/lib/shortcuts";
@@ -17,6 +17,7 @@ import { FullscreenButton } from "./FullscreenButton";
 import { clock, ProgressBar } from "./ProgressBar";
 import type { Subtitles } from "./Subtitles";
 import { idleClass, ViewerChrome } from "./viewerChrome";
+import { VolumeSlider } from "./VolumeSlider";
 
 const BUTTON = "grid h-8 w-8 shrink-0 place-items-center rounded-md text-zinc-200 transition hover:bg-white/10 hover:text-white";
 
@@ -99,6 +100,8 @@ export const BAR_HEIGHT = 44;
 export function VideoControls({ videoRef, subs, gif, keyframes }: { videoRef: RefObject<HTMLVideoElement | null>; subs: Subtitles; gif?: GifControls; keyframes: number[] }) {
   const { bottomInset, idle, lift } = useContext(ViewerChrome);
   useVideoEvents(videoRef);
+  /** Vidéo mise en pause le temps d'un clic ou d'un glisser dans la barre (VIEW-72) : le bouton garde « Pause ». */
+  const [scrubbing, setScrubbing] = useState(false);
   const player = usePlayer();
   const { volume, muted, setVolume, toggleSound } = player;
   const loop = gif ? gif.loop : player.loop;
@@ -108,6 +111,7 @@ export function VideoControls({ videoRef, subs, gif, keyframes }: { videoRef: Re
   // GIF : jamais de son (le format n'en a pas).
   const silent = !!gif || isSilent({ muted, volume });
   const VolumeIcon = silent ? VolumeX : volume < 0.5 ? Volume1 : Volume2;
+  const paused = video.paused && !scrubbing;
 
   return (
     <div
@@ -130,15 +134,15 @@ export function VideoControls({ videoRef, subs, gif, keyframes }: { videoRef: Re
         type="button"
         className={BUTTON}
         onClick={() => void (video.paused ? video.play() : video.pause())}
-        aria-label={video.paused ? "Lecture (Espace)" : "Pause (Espace)"}
-        title={video.paused ? "Lecture (Espace)" : "Pause (Espace)"}
+        aria-label={paused ? "Lecture (Espace)" : "Pause (Espace)"}
+        title={paused ? "Lecture (Espace)" : "Pause (Espace)"}
       >
-        {video.paused ? <Play className="h-4 w-4 fill-current" /> : <Pause className="h-4 w-4 fill-current" />}
+        {paused ? <Play className="h-4 w-4 fill-current" /> : <Pause className="h-4 w-4 fill-current" />}
       </button>
       <span className="shrink-0 font-mono text-xs text-zinc-300 tabular-nums">
         {clock(video.currentTime)} / {clock(video.duration)}
       </span>
-      <ProgressBar video={video} keyframes={keyframes} />
+      <ProgressBar video={video} keyframes={keyframes} onScrub={setScrubbing} />
       <button
         type="button"
         className={cn(BUTTON, "disabled:cursor-default disabled:text-zinc-600 disabled:hover:bg-transparent")}
@@ -149,23 +153,7 @@ export function VideoControls({ videoRef, subs, gif, keyframes }: { videoRef: Re
       >
         <VolumeIcon className="h-4 w-4" />
       </button>
-      <input
-        type="range"
-        min={0}
-        max={1}
-        step="any"
-        value={silent ? 0 : volume}
-        disabled={!!gif}
-        onChange={(e) => setVolume(Number(e.target.value))}
-        // Le curseur a besoin du focus pour glisser : il le rend une fois la souris relâchée, pour
-        // que F, Espace et les flèches reviennent à la visionneuse (VIEW-50).
-        onPointerDown={(e) => {
-          const slider = e.currentTarget;
-          window.addEventListener("pointerup", () => setTimeout(() => slider.blur()), { once: true });
-        }}
-        aria-label="Volume"
-        className="h-1 w-24 shrink-0 cursor-pointer accent-[#d9a94e] disabled:cursor-default disabled:opacity-40"
-      />
+      <VolumeSlider value={silent ? 0 : volume} disabled={!!gif} onChange={setVolume} />
       <SpeedMenu />
       <SubtitlesMenu subs={subs} />
       <button

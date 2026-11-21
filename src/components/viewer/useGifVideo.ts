@@ -6,6 +6,9 @@
 // Relais recalé (VIEW-70, mesuré le 20/11 sur un GIF de 58,6 Mo : la vidéo reprenait 0,15 à 0,2 s derrière le GIF, le
 // temps de son saut, et rejouait ces images) : elle est placée MARGIN_S plus loin que le GIF, puis lancée quand le GIF
 // arrive à cet instant ; un saut plus long que la marge est refait une fois, avec une marge de sa durée.
+// VIEW-70, 21/11 (GIF de 71,8 Mo) : le GIF arrivait coupé à 2 Mo (7 images bouclées, protocol.rs) ; il est maintenant
+// lu directement sur le disque par la fenêtre, comme sa vidéo (une image clé par seconde : saut rapide, media/gif.rs),
+// et `media://` ne sert plus qu'en secours.
 
 import { useEffect, useRef, useState } from "react";
 
@@ -18,8 +21,14 @@ const LEAD_S = 0.01;
 /** Avance donnée au saut de la vidéo sur le GIF (sauts mesurés à 0,15-0,17 s sur le plus gros GIF d'essai). */
 const MARGIN_S = 0.25;
 
+/** Relais après ce nombre d'images de la vidéo (cachée) : son démarrage a un à-coup (1re image figée ~0,2 s, puis 4 à
+ *  6 images sautées, mesuré le 21/11) que le GIF couvre encore. */
+const SETTLE_FRAMES = 6;
+
 export function useGifVideo(mediaId: number, enabled: boolean) {
   const [src, setSrc] = useState<string | null>(null);
+  /** Adresse de secours (`media://`) si la lecture directe échoue. */
+  const spare = useRef<string | null>(null);
   const [failed, setFailed] = useState(false);
   /** La vidéo a pris le relais du GIF. */
   const [ready, setReady] = useState(false);
@@ -32,7 +41,11 @@ export function useGifVideo(mediaId: number, enabled: boolean) {
     let cancelled = false;
     api
       .prepareGif(mediaId)
-      .then((path) => !cancelled && setSrc(gifVideoUrl(path)))
+      .then(({ path, direct }) => {
+        if (cancelled) return;
+        spare.current = direct ? gifVideoUrl(path) : null;
+        setSrc(direct ?? gifVideoUrl(path));
+      })
       .catch(() => !cancelled && setFailed(true));
     return () => {
       cancelled = true;
@@ -45,7 +58,13 @@ export function useGifVideo(mediaId: number, enabled: boolean) {
     const d = video.duration;
     const go = () => {
       void video.play().catch(() => {});
-      video.requestVideoFrameCallback(() => setReady(true));
+      let first = -1;
+      const onFrame = (_: number, meta: VideoFrameCallbackMetadata) => {
+        if (first < 0) first = meta.presentedFrames;
+        if (meta.presentedFrames - first >= SETTLE_FRAMES) setReady(true);
+        else video.requestVideoFrameCallback(onFrame);
+      };
+      video.requestVideoFrameCallback(onFrame);
     };
     if (!started.current || !Number.isFinite(d) || d <= 0) {
       video.addEventListener("seeked", go, { once: true });
@@ -79,5 +98,12 @@ export function useGifVideo(mediaId: number, enabled: boolean) {
     setLoop,
     onGifLoad: () => (started.current = performance.now()),
     onVideoReady,
+    /** Erreur de la vidéo : `true` si elle est relue par `media://` (lecture directe impossible). */
+    onVideoError: (): boolean => {
+      const other = spare.current;
+      spare.current = null;
+      if (other) setSrc(other);
+      return !!other;
+    },
   };
 }

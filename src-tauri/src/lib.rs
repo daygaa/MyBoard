@@ -202,6 +202,7 @@ pub fn run() {
             media::gif::prepare_gif,
             media::subtitles::video_subtitles,
             media::keyframes::video_keyframes,
+            media::passage::passage_audio,
             media::subtitles::subtitle_cues,
             media::subtitles::import_subtitle,
             media::subtitles::remove_imported_subtitle,

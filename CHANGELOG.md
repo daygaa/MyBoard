@@ -3,6 +3,17 @@
 Format : une entrée par tâche livrée, la plus récente en haut. Les IDs renvoient à `docs/SPEC.md`.
 La colonne « Backup » renvoie au dossier `Backups/vX` correspondant.
 
+## Lot R9, 4e tour : barre de lecture, passages abîmés, gros GIF, volume, ressources (21/11/2026) — Backup v155
+
+SPEC : VIEW-66, VIEW-67, VIEW-70, VIEW-72, VIEW-74 `[~]`, VIEW-73 mesuré ; décision D-086.
+
+- Barre de lecture : le repère va tout de suite à l'endroit cliqué ; la vidéo est en pause pendant le clic ou le
+  glisser ; au bout, elle reste sur sa dernière image tant que le clic est enfoncé.
+- Passage abîmé d'une vidéo : la dernière image reste affichée, le son continue, la vidéo reprend en phase avec le son.
+- Gros GIF (plus de 64 Mo) : il ne boucle plus sur ses premières images.
+- Volume : un clic n'importe où, rond compris, met le volume sous la souris.
+- Moins de processeur pendant la lecture d'une vidéo.
+
 ## Lot R9, 3e tour : place des fenêtres calées, sauts rapides, passages abîmés sautés, barre de titre en plein écran (20/11/2026) — Backup v154
 
 SPEC : VIEW-61, VIEW-66 à VIEW-70, VIEW-72 `[~]` ; décision D-085.

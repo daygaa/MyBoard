@@ -2232,6 +2232,23 @@ outils de test vivaient dans un dossier temporaire qui change à chaque session,
 - Adresse directe des fichiers (`directUrl`, D-053) suivie de `?v=<empreinte>` : un fichier tourné garde son chemin,
   la fenêtre ne doit pas reprendre l'ancien.
 
+## D-086 — Lecteur, 4e tour : barre de lecture, passages abîmés, gros GIF, ressources (lot R9, 21/11/2026)
+
+- Protocole `media://` (`protocol.rs`) : une IMAGE demandée sans « Range » est toujours servie en entier (une `<img>` ne
+  demande jamais la suite) ; une vidéo de plus de 64 Mo reste servie par morceaux de 2 Mo (VIEW-70).
+- GIF (`useGifVideo.ts`, `media/gif.rs`) : l'`<img>` prend `directUrl` (lecture directe par la fenêtre, `media://` en
+  secours) ; `prepare_gif` renvoie `{ path, direct }` (vidéo lue directement si son disque est confié) ; vidéo encodée
+  avec une image clé par seconde (`-force_key_frames expr:gte(t,n_forced*1)`) ; relais après 6 images présentées.
+- Passage abîmé (VIEW-67, `useDamagedPassage.ts`, `passageSound.ts`, `media/passage.rs`) : dernière image copiée dans un
+  canevas ; vidéo rechargée qui « joue » à `playbackRate` 0 (pas en pause : le bouton et Espace restent justes) sur l'image
+  clé suivante, puis vitesse rendue quand l'horloge du passage y arrive ; son du passage extrait par ffmpeg (`-ss`,
+  `aresample=async=1` : silence à la place des paquets abîmés), renvoyé brut (f32, 48 kHz, 2 voies) par
+  `tauri::ipc::Response` et joué par Web Audio. Un `<audio>` sur le même fichier ne marche pas (le moteur repart de
+  l'image clé d'avant, dans la zone abîmée).
+- Barre de lecture (`ProgressBar.tsx`) : pause pendant le geste, reprise au relâchement (`onScrub` garde « Pause ») ;
+  repère montré à l'instant visé jusqu'au saut ; temps visé borné à durée − 0,01 s clic enfoncé ; repère redessiné par
+  `requestVideoFrameCallback` pendant la lecture (VIEW-73). Volume : `VolumeSlider.tsx` (plus d'`<input type=range>`).
+
 ## D-085 — Visionneuse seule et lecteur, 3e tour : place réelle, sauts, passages abîmés, plein écran (lot R9, 20/11/2026)
 
 - VIEW-61 (61.4, 61.7) : `visionneuse-seule.json` garde aussi `screen` (rectangle réel, `GetWindowRect`) quand la

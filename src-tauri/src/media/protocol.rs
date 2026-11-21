@@ -34,7 +34,9 @@ use crate::{AppState, db, thumbs};
 const OPEN_CHUNK: u64 = 2 * 1024 * 1024;
 /// Plus grand morceau servi d'un coup (le protocole renvoie tout en mémoire).
 const MAX_CHUNK: u64 = 8 * 1024 * 1024;
-/// Au-delà, un fichier demandé sans « Range » est tout de même servi par morceaux.
+/// Au-delà, une vidéo demandée sans « Range » est tout de même servie par morceaux (une image l'est toujours en
+/// entier : VIEW-70, une `<img>` ne demande jamais la suite ; un GIF de 71,8 Mo arrivait coupé à 2 Mo, 7 images sur
+/// 238, que la fenêtre faisait boucler).
 const WHOLE_FILE_MAX: u64 = 64 * 1024 * 1024;
 /// Formats d'image que WebView2 n'affiche pas : convertis par ffmpeg (D-016, point 8) ; HEIF / HEIC et DNG par
 /// `photos.rs` (IMP-80, IMP-82).
@@ -159,7 +161,8 @@ fn serve(target: &Target, range: Option<&str>, ffmpeg: Option<&Ffmpeg>) -> Respo
             None => status(StatusCode::UNSUPPORTED_MEDIA_TYPE),
         };
     }
-    match read_part(&target.path, range) {
+    let image = crate::formats::kind_of_ext(&target.ext) == Some(crate::formats::Kind::Image);
+    match read_part(&target.path, range, image) {
         Ok(Part { bytes, start, total, partial }) => {
             let mut builder = Response::builder()
                 .header(header::CONTENT_TYPE, content_type(&target.ext))
@@ -197,8 +200,8 @@ enum PartError {
     BadRange(u64),
 }
 
-/// Lit le morceau demandé (`bytes=début-fin`, `bytes=début-` ou `bytes=-taille`).
-fn read_part(path: &Path, range: Option<&str>) -> Result<Part, PartError> {
+/// Lit le morceau demandé (`bytes=début-fin`, `bytes=début-` ou `bytes=-taille`) ; sans « Range », une image en entier.
+fn read_part(path: &Path, range: Option<&str>, image: bool) -> Result<Part, PartError> {
     let mut file = File::open(path).map_err(|_| PartError::Missing)?;
     let total = file.metadata().map_err(|_| PartError::Missing)?.len();
     let (start, end, partial) = match range.and_then(|r| r.strip_prefix("bytes=")) {
@@ -215,8 +218,8 @@ fn read_part(path: &Path, range: Option<&str>) -> Result<Part, PartError> {
             }
             (start, end, true)
         }
-        // Gros fichier demandé d'un bloc : on sert le début, le lecteur demandera la suite.
-        None if total > WHOLE_FILE_MAX => (0, OPEN_CHUNK.min(total) - 1, true),
+        // Grosse vidéo demandée d'un bloc : on sert le début, le lecteur demandera la suite.
+        None if total > WHOLE_FILE_MAX && !image => (0, OPEN_CHUNK.min(total) - 1, true),
         None => (0, total.saturating_sub(1), false),
     };
     let len = if total == 0 { 0 } else { end - start + 1 };

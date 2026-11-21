@@ -11,6 +11,7 @@ pub mod direct;
 pub mod file_lock;
 pub mod gif;
 pub mod keyframes;
+pub mod passage;
 pub mod picture;
 pub mod protocol;
 pub mod rotate;

@@ -7,12 +7,17 @@
 //! par GIF, fidélité (SSIM) 0,99 et plus, même pour un GIF tramé ; VP9 était deux fois plus lent, sans gain.
 //! Parties transparentes posées sur le fond de la visionneuse ; une largeur ou hauteur impaire reçoit une
 //! colonne ou une ligne de plus (exigence du H.264), que le lecteur ne montre pas.
+//! Une image clé par seconde (VIEW-70, 21/11) : la vidéo se place vite à l'instant du GIF au relais (avec les réglages
+//! par défaut, une seule image clé toutes les 10 s : un saut décodait jusqu'à 250 images, 0,35 à 0,47 s mesurés sur un
+//! GIF de 71,8 Mo) ; même temps de conversion, fichier 2 % plus gros. Lue directement sur le disque par la fenêtre
+//! quand son disque lui est confié (D-054), sinon par `media://`.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Mutex;
 
 use rusqlite::OptionalExtension;
+use serde::Serialize;
 use tauri::State;
 
 use crate::AppState;
@@ -55,7 +60,8 @@ fn convert(ff: &Ffmpeg, gif: &Path, out: &Path) -> Result<(), String> {
             ),
         ])
         // Durée de chaque image du GIF gardée telle quelle (pas de rythme fixe).
-        .args(["-map", "[v]", "-an", "-fps_mode", "vfr", "-c:v", "libx264", "-preset", "veryfast", "-crf", "10", "-movflags", "+faststart"])
+        .args(["-map", "[v]", "-an", "-fps_mode", "vfr", "-c:v", "libx264", "-preset", "veryfast", "-crf", "10"])
+        .args(["-force_key_frames", "expr:gte(t,n_forced*1)", "-movflags", "+faststart"])
         .arg(&part)
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
@@ -67,10 +73,17 @@ fn convert(ff: &Ffmpeg, gif: &Path, out: &Path) -> Result<(), String> {
     std::fs::rename(&part, out).map_err(|e| e.to_string())
 }
 
-/// Prépare la vidéo d'un GIF (convertie si elle ne l'est pas encore) ; renvoie son adresse dans le protocole
-/// `media://`, relative (`gif/<id>/<empreinte>.mp4`).
+/// Adresses de la vidéo d'un GIF : dans le protocole `media://`, relative (`gif/<id>/<empreinte>.mp4`), et lue
+/// directement sur le disque si c'est possible (`https://disque-c.myboard/…`).
+#[derive(Serialize)]
+pub struct GifVideo {
+    path: String,
+    direct: Option<String>,
+}
+
+/// Prépare la vidéo d'un GIF (convertie si elle ne l'est pas encore) ; renvoie ses adresses.
 #[tauri::command]
-pub async fn prepare_gif(state: State<'_, AppState>, id: i64) -> Result<String, String> {
+pub async fn prepare_gif(state: State<'_, AppState>, id: i64) -> Result<GifVideo, String> {
     // Numéro négatif : GIF hors bibliothèque d'une visionneuse seule (VIEW-61).
     let found: Option<(String, String)> = if id < 0 {
         crate::solo::loose_path(id).filter(|(_, ext, _)| ext == "gif").map(|(path, _, hash)| (path.to_string_lossy().into_owned(), hash))
@@ -86,6 +99,9 @@ pub async fn prepare_gif(state: State<'_, AppState>, id: i64) -> Result<String, 
     let (path, hash) = found.ok_or("GIF introuvable dans la bibliothèque.")?;
     let ff = state.thumbs.ffmpeg().cloned().ok_or("ffmpeg est introuvable.")?;
     let out = cached_video(&state.paths.root, &hash);
+    // Visionneuse seule (numéro négatif) : tous les disques sont confiés ; sinon, seulement ceux des médias.
+    let file = out.to_string_lossy().into_owned();
+    let direct = if id < 0 { super::direct::any_drive_url(&file, "video", "mp4") } else { super::direct::file_url(&file, "video", "mp4") };
     tauri::async_runtime::spawn_blocking(move || convert(&ff, Path::new(&path), &out)).await.map_err(|e| e.to_string())??;
-    Ok(format!("gif/{id}/{hash}.mp4"))
+    Ok(GifVideo { path: format!("gif/{id}/{hash}.mp4"), direct })
 }
