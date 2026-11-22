@@ -154,7 +154,8 @@ export function videoMenu(item: MediaItem, playing: Playing | null, mine = false
     {
       label: "Vitesse",
       shortcut: `${VIDEO_SHORTCUTS.slower.label} / ${VIDEO_SHORTCUTS.faster.label}`,
-      disabled: off,
+      // GIF pas encore relayé par sa vidéo : grisé, comme ses raccourcis (VIEW-77).
+      disabled: off || (gif !== undefined && !gif.ready),
       submenu: [...SPEEDS].reverse().map((speed) => ({ label: speedLabel(speed), checked: speed === player.speed, run: () => player.setSpeed(speed) })),
     },
     subtitlesEntry(playing?.subs ?? null),

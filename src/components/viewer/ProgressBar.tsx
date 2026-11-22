@@ -278,7 +278,8 @@ export function ProgressBar({ video, keyframes, onScrub, timeOf, passing }: { vi
       <span ref={textRef} className="shrink-0 font-mono text-xs text-zinc-300 tabular-nums" />
       <div
         data-zone="visionneuse.lecteur.progression"
-        className="group relative flex h-8 min-w-0 flex-1 cursor-pointer items-center"
+        // Jamais plus étroite que 128 px, un peu plus que le volume (96 px) : VIEW-78, 78.1.
+        className="group relative flex h-8 min-w-32 flex-1 cursor-pointer items-center"
         onPointerDown={(e) => {
           if (!duration) return;
           e.currentTarget.setPointerCapture(e.pointerId);

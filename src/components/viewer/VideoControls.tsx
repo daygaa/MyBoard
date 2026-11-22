@@ -118,7 +118,8 @@ export function VideoControls({ videoRef, subs, gif, keyframes, timeOf, passing 
     <div
       data-zone="visionneuse.lecteur"
       className={cn(
-        "absolute left-1/2 z-20 flex h-11 w-[45%] max-w-[1100px] min-w-[560px] -translate-x-1/2 items-center gap-2 rounded-xl border border-white/10 bg-black/80 px-3 shadow-lg transition-opacity duration-300",
+        // Jamais plus étroite que son contenu (VIEW-78 : barre d'avancement de 128 px au moins).
+        "absolute left-1/2 z-20 flex h-11 w-[45%] max-w-[1100px] min-w-fit -translate-x-1/2 items-center gap-2 rounded-xl border border-white/10 bg-black/80 px-3 shadow-lg transition-opacity duration-300",
         idleClass(idle),
         // GIF pas encore pris en charge par la vidéo : barre grisée.
         gif && !gif.ready && "pointer-events-none opacity-50",

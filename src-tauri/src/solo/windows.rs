@@ -143,7 +143,9 @@ fn build_solo(app: &AppHandle, label: &str, file: &Path, when: When) -> tauri::R
     config.maximized = false;
     config.width = 1280.0;
     config.height = 860.0;
-    config.min_width = Some(480.0);
+    // Largeur de la barre de lecture la plus large (VIEW-78 : vidéo d'une heure ou plus, temps « 1:02:03 / 1:02:03 » :
+    // 656 px) : elle n'est jamais coupée, la barre du bas tient sur une ligne.
+    config.min_width = Some(660.0);
     config.min_height = Some(360.0);
     config.center = true;
     config.create = true;

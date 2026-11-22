@@ -3,6 +3,14 @@
 Format : une entrée par tâche livrée, la plus récente en haut. Les IDs renvoient à `docs/SPEC.md`.
 La colonne « Backup » renvoie au dossier `Backups/vX` correspondant.
 
+## Lot R9, 6e tour : vitesse d'un GIF, visionneuse seule étroite (22/11/2026) — Backup v157
+
+SPEC : VIEW-66, VIEW-67, VIEW-73, VIEW-75, VIEW-76 `[x]` ; VIEW-77, VIEW-78 `[~]`.
+
+- GIF : la vitesse ne se change plus avant que sa vidéo prenne le relais (elle restait ensuite à 1×).
+- Visionneuse seule : largeur minimale de la fenêtre égale à celle de la barre de lecture (plus de barre coupée) ;
+  barre d'avancement plus large que celle du volume ; la barre du bas reste sur une ligne.
+
 ## Lot R9, 5e tour : son des passages abîmés, barre pendant un passage, volume et sauts au clavier (22/11/2026) — Backup v156
 
 SPEC : VIEW-66, VIEW-67, VIEW-70, VIEW-73, VIEW-75, VIEW-76 `[~]` ; décision D-087.

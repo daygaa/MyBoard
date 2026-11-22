@@ -166,7 +166,9 @@ export function VideoStage({ item, onClose, fallback }: { item: MediaItem; onClo
       const { subs: s, gif: g, isGif: gifShown, waiting: notYet, timeOf: shownTime } = live.current;
       const action = videoActionFor(e);
       const jump = action === "back" || action === "forward";
-      if (notYet && (e.code === "Space" || BACK_KEYS.includes(e.key) || FORWARD_KEYS.includes(e.key) || jump)) return;
+      // GIF pas encore relayé : ni vitesse (VIEW-77 : la barre affichait 0,5× ou 1,5×, la vidéo jouait ensuite à 1×).
+      const rate = action === "slower" || action === "faster";
+      if (notYet && (e.code === "Space" || BACK_KEYS.includes(e.key) || FORWARD_KEYS.includes(e.key) || jump || rate)) return;
       if (e.code === "Space") toggle(video);
       else if (BACK_KEYS.includes(e.key) || FORWARD_KEYS.includes(e.key)) {
         video.pause();
