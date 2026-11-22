@@ -6,6 +6,10 @@
 // reprise ou un saut de l'utilisateur sont suivis. Différence acceptée avec Photos : les images abîmées mais
 // décodables entre le passage et l'image clé ne sont pas montrées (FUT-15).
 // Avant (D-085, 3e tour) : le passage était sauté (la vidéo reprenait tout de suite plus loin), avec un badge.
+// 5e tour (retours du 22/11) : la barre et le temps suivent l'horloge du passage (67.2 : ils restaient à l'image clé
+// de la reprise) ; rechargée, la vidéo ne repart plus seule (67.3 : un clic en pause dans une zone abîmée la relançait,
+// lecture automatique de l'élément) ; une lecture ou une pause pendant le rechargement compte (le clic dans la barre
+// met en pause puis relance au relâchement).
 
 import { useEffect, useRef, useState, type RefObject } from "react";
 
@@ -21,8 +25,7 @@ type Bridge = {
   /** Image clé où la vidéo reprend ; image placée là. */
   to: number;
   placed: boolean;
-  /** Rechargement en cours (ses `play` / `pause` sont ceux de MyBoard) ; prochain `seeking` lancé par MyBoard. */
-  loading: boolean;
+  /** Prochain `seeking` lancé par MyBoard. */
   ownSeek: boolean;
   sound: PassageSound | null;
   timer: number;
@@ -63,14 +66,14 @@ export function useDamagedPassage(mediaId: number, videoRef: RefObject<HTMLVideo
     onPlay: () => {
       const b = bridge.current;
       const v = videoRef.current;
-      if (!b || !v || b.loading || b.at) return;
+      if (!b || !v || b.at) return;
       b.at = performance.now();
       b.sound?.play();
       schedule(v, b);
     },
     onPause: () => {
       const b = bridge.current;
-      if (!b || b.loading || !b.at) return;
+      if (!b || !b.at) return;
       b.from = now(b);
       b.at = 0;
       clearTimeout(b.timer);
@@ -119,6 +122,8 @@ export function useDamagedPassage(mediaId: number, videoRef: RefObject<HTMLVideo
 
   return {
     frozen,
+    /** Instant montré par la barre et le temps pendant un passage (horloge du passage, 67.2) ; null hors passage. */
+    time: (): number | null => (bridge.current ? now(bridge.current) : null),
     onLoadedData: () => void (decoded.current = true),
     /** Erreur de la vidéo : `true` si c'est un passage abîmé pris en charge ici. */
     onError: (v: HTMLVideoElement): boolean => {
@@ -130,7 +135,7 @@ export function useDamagedPassage(mediaId: number, videoRef: RefObject<HTMLVideo
       let b = bridge.current;
       if (!b) {
         const playing = !v.paused;
-        const n: Bridge = { from: v.currentTime, at: playing ? performance.now() : 0, rate: usePlayer.getState().speed, to, placed: false, loading: true, ownSeek: false, sound: null, timer: 0 };
+        const n: Bridge = { from: v.currentTime, at: playing ? performance.now() : 0, rate: usePlayer.getState().speed, to, placed: false, ownSeek: false, sound: null, timer: 0 };
         n.sound = passageSound(mediaId, n.from, () => (n.at ? now(n) : null), n.rate);
         bridge.current = b = n;
         // Dernière image affichée, copiée avant le rechargement.
@@ -147,12 +152,14 @@ export function useDamagedPassage(mediaId: number, videoRef: RefObject<HTMLVideo
         setFrozen(true);
       } else {
         // Encore abîmé à l'image clé visée : la suivante.
-        Object.assign(b, { to, placed: false, loading: true });
+        Object.assign(b, { to, placed: false });
         clearTimeout(b.timer);
       }
       // Son jusqu'à la reprise (redemandé plus long si la reprise recule encore).
       b.sound?.load(to);
       b.ownSeek = false;
+      // Pas de lecture automatique au rechargement : MyBoard la relance seulement si l'horloge tourne (67.3).
+      v.autoplay = false;
       v.load();
       // Rechargée : elle « joue » à la vitesse 0 jusqu'à la reprise (le bouton garde « Pause »).
       if (b.at) {
@@ -165,7 +172,6 @@ export function useDamagedPassage(mediaId: number, videoRef: RefObject<HTMLVideo
     onLoadedMetadata: (v: HTMLVideoElement): boolean => {
       const b = bridge.current;
       if (!b) return false;
-      b.loading = false;
       v.playbackRate = 0;
       b.ownSeek = true;
       v.currentTime = b.to;

@@ -72,7 +72,7 @@ function preloadThumbs(items: MediaItem[]) {
  *  (barre du bas mise à jour à l'arrêt), ni GIF convertis. */
 function usePreload() {
   const queryClient = useQueryClient();
-  return (current: MediaItem, neighbors: MediaItem[], ahead: MediaItem[] | null) => {
+  return (current: MediaItem, neighbors: MediaItem[], ahead: MediaItem[] | null, solo: boolean) => {
     if (ahead) {
       preloadThumbs([current, ...ahead]);
       warm([current, ...neighbors], true);
@@ -80,8 +80,9 @@ function usePreload() {
     }
     for (const item of neighbors) {
       void queryClient.ensureQueryData({ queryKey: ["media-detail", item.id], queryFn: () => api.mediaDetail(item.id) });
-      // GIF voisins convertis d'avance pour le lecteur vidéo (VIEW-54).
-      if (item.ext === "gif") void api.prepareGif(item.id).catch(() => {});
+      // GIF voisins convertis d'avance pour le lecteur vidéo (VIEW-54) ; pas dans la visionneuse seule (VIEW-73,
+      // réponse Q102 B du 22/11 : ouvrir un JPEG à côté d'un gros GIF lançait sa conversion, 13,5 s de processeur).
+      if (item.ext === "gif" && !solo) void api.prepareGif(item.id).catch(() => {});
     }
     // Le média affiché d'abord : sa copie est son image nette (ImageStage), puis 2 après et 1 avant.
     warm([current, ...neighbors]);
@@ -113,7 +114,7 @@ export function useNeighbors(base: ListBase, index: number, burst: boolean, dire
         ).then((list) => list.filter((n): n is MediaItem => n !== undefined));
       const ahead = Array.from({ length: THUMBS_AHEAD }, (_, k) => (k + 1) * direction.current);
       const [neighbors, next] = await Promise.all([items(NEIGHBORS), burst ? items(ahead) : null]);
-      if (!cancelled && here) preload(here, neighbors, next);
+      if (!cancelled && here) preload(here, neighbors, next, !!base.solo);
     });
     return () => {
       cancelled = true;

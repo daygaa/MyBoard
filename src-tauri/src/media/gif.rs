@@ -11,6 +11,9 @@
 //! par défaut, une seule image clé toutes les 10 s : un saut décodait jusqu'à 250 images, 0,35 à 0,47 s mesurés sur un
 //! GIF de 71,8 Mo) ; même temps de conversion, fichier 2 % plus gros. Lue directement sur le disque par la fenêtre
 //! quand son disque lui est confié (D-054), sinon par `media://`.
+//! Conversion plus légère (VIEW-73, réponse Q101 A du 22/11, à juger à l'œil) : qualité 16 au lieu de 10, 4 fils pour
+//! le décodage, les filtres et l'encodage. Mesuré le 22/11 (16 cœurs) : GIF de 71,8 Mo : processeur 23,1 → 16,7 s, pic
+//! 13,2 → 8,8 cœurs, 2,6 → 2,8 s, vidéo 37,6 → 15,6 Mo ; fidélité (SSIM, 6 GIF SFW) en baisse de 0,0002 à 0,015.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -50,7 +53,7 @@ fn convert(ff: &Ffmpeg, gif: &Path, out: &Path) -> Result<(), String> {
     std::fs::create_dir_all(out.parent().unwrap_or(Path::new("."))).map_err(|e| e.to_string())?;
     let part = out.with_extension("part.mp4");
     let mut cmd = ffmpeg::command(&ff.ffmpeg);
-    cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i"])
+    cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-filter_complex_threads", "4", "-threads", "4", "-i"])
         .arg(gif)
         // Fond tiré du GIF lui-même (même minutage que ses images), puis le GIF posé dessus.
         .args([
@@ -60,7 +63,7 @@ fn convert(ff: &Ffmpeg, gif: &Path, out: &Path) -> Result<(), String> {
             ),
         ])
         // Durée de chaque image du GIF gardée telle quelle (pas de rythme fixe).
-        .args(["-map", "[v]", "-an", "-fps_mode", "vfr", "-c:v", "libx264", "-preset", "veryfast", "-crf", "10"])
+        .args(["-map", "[v]", "-an", "-fps_mode", "vfr", "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-threads", "4"])
         .args(["-force_key_frames", "expr:gte(t,n_forced*1)", "-movflags", "+faststart"])
         .arg(&part)
         .stdout(Stdio::null())

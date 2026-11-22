@@ -36,6 +36,15 @@ export type PassageSound = {
   close: () => void;
 };
 
+/** Fondu au départ et à l'arrêt du son (VIEW-67, 67.1 : un départ ou un arrêt net fait un clic). */
+const FADE_S = 0.01;
+
+/** Volume du lecteur, appliqué au son du passage. */
+const level = () => {
+  const { volume, muted } = usePlayer.getState();
+  return muted ? 0 : volume;
+};
+
 /** `start` : instant de la vidéo où commence le son ; `position()` : instant de l'horloge du passage, null en pause. */
 export function passageSound(mediaId: number, start: number, position: () => number | null, rate: number): PassageSound {
   let buffer: AudioBuffer | null = null;
@@ -43,10 +52,23 @@ export function passageSound(mediaId: number, start: number, position: () => num
   let gain: GainNode | null = null;
   let ask = 0;
   let closed = false;
+  // Volume changé pendant le passage (curseur, flèches haut / bas : VIEW-75) : suivi tout de suite.
+  const unsubscribe = usePlayer.subscribe(() => {
+    if (gain && context) gain.gain.setTargetAtTime(level(), context.currentTime, FADE_S / 3);
+  });
   const pause = () => {
-    node?.stop();
-    node?.disconnect();
-    gain?.disconnect();
+    if (node && gain && context) {
+      const t = context.currentTime;
+      gain.gain.cancelScheduledValues(t);
+      gain.gain.setValueAtTime(gain.gain.value, t);
+      gain.gain.linearRampToValueAtTime(0, t + FADE_S);
+      node.stop(t + FADE_S);
+      const [n, g] = [node, gain];
+      n.onended = () => {
+        n.disconnect();
+        g.disconnect();
+      };
+    }
     node = gain = null;
   };
   const play = () => {
@@ -55,9 +77,9 @@ export function passageSound(mediaId: number, start: number, position: () => num
     if (!buffer || at === null || closed || at - start >= buffer.duration) return;
     const c = (context ??= new AudioContext());
     void c.resume();
-    const { volume, muted } = usePlayer.getState();
     gain = c.createGain();
-    gain.gain.value = muted ? 0 : volume;
+    gain.gain.setValueAtTime(0, c.currentTime);
+    gain.gain.linearRampToValueAtTime(level(), c.currentTime + FADE_S);
     gain.connect(c.destination);
     node = c.createBufferSource();
     node.buffer = buffer;
@@ -82,6 +104,7 @@ export function passageSound(mediaId: number, start: number, position: () => num
     pause,
     close: () => {
       closed = true;
+      unsubscribe();
       pause();
     },
   };

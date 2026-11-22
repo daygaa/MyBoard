@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { isSilent, SPEEDS, speedLabel, usePlayer } from "@/stores/player";
 import { BarMenu } from "./BarMenu";
 import { FullscreenButton } from "./FullscreenButton";
-import { clock, ProgressBar } from "./ProgressBar";
+import { ProgressBar } from "./ProgressBar";
 import type { Subtitles } from "./Subtitles";
 import { idleClass, ViewerChrome } from "./viewerChrome";
 import { VolumeSlider } from "./VolumeSlider";
@@ -96,8 +96,9 @@ export type GifControls = { loop: boolean; setLoop: (on: boolean) => void; ready
 export const FLOAT_GAP = 24;
 export const BAR_HEIGHT = 44;
 
-/** `keyframes` : temps des images clés de la vidéo (glissement du curseur, VIEW-55) ; vide pour un GIF. */
-export function VideoControls({ videoRef, subs, gif, keyframes }: { videoRef: RefObject<HTMLVideoElement | null>; subs: Subtitles; gif?: GifControls; keyframes: number[] }) {
+/** `keyframes` : temps des images clés de la vidéo (glissement du curseur, VIEW-55) ; vide pour un GIF. `timeOf`,
+ *  `passing` : instant montré et passage abîmé en cours (VIEW-67, ProgressBar.tsx). */
+export function VideoControls({ videoRef, subs, gif, keyframes, timeOf, passing }: { videoRef: RefObject<HTMLVideoElement | null>; subs: Subtitles; gif?: GifControls; keyframes: number[]; timeOf: () => number; passing: boolean }) {
   const { bottomInset, idle, lift } = useContext(ViewerChrome);
   useVideoEvents(videoRef);
   /** Vidéo mise en pause le temps d'un clic ou d'un glisser dans la barre (VIEW-72) : le bouton garde « Pause ». */
@@ -127,7 +128,8 @@ export function VideoControls({ videoRef, subs, gif, keyframes }: { videoRef: Re
       // Boutons : pas de focus au clic de la souris (le clavier y accède toujours), sinon ils
       // gardaient les touches et un contour doré apparaissait après un appui sur F (VIEW-50).
       onMouseDown={(e) => {
-        if (e.target instanceof Element && e.target.closest("button")) e.preventDefault();
+        // Curseur du volume compris (atteint par Tab seulement, VIEW-75).
+        if (e.target instanceof Element && e.target.closest("button, [role=slider]")) e.preventDefault();
       }}
     >
       <button
@@ -139,10 +141,7 @@ export function VideoControls({ videoRef, subs, gif, keyframes }: { videoRef: Re
       >
         {paused ? <Play className="h-4 w-4 fill-current" /> : <Pause className="h-4 w-4 fill-current" />}
       </button>
-      <span className="shrink-0 font-mono text-xs text-zinc-300 tabular-nums">
-        {clock(video.currentTime)} / {clock(video.duration)}
-      </span>
-      <ProgressBar video={video} keyframes={keyframes} onScrub={setScrubbing} />
+      <ProgressBar video={video} keyframes={keyframes} onScrub={setScrubbing} timeOf={timeOf} passing={passing} />
       <button
         type="button"
         className={cn(BUTTON, "disabled:cursor-default disabled:text-zinc-600 disabled:hover:bg-transparent")}
@@ -153,7 +152,7 @@ export function VideoControls({ videoRef, subs, gif, keyframes }: { videoRef: Re
       >
         <VolumeIcon className="h-4 w-4" />
       </button>
-      <VolumeSlider value={silent ? 0 : volume} disabled={!!gif} onChange={setVolume} />
+      <VolumeSlider value={silent ? 0 : volume} disabled={!!gif} onChange={setVolume} onStep={player.stepVolume} />
       <SpeedMenu />
       <SubtitlesMenu subs={subs} />
       <button

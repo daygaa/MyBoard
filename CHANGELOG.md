@@ -3,6 +3,17 @@
 Format : une entrée par tâche livrée, la plus récente en haut. Les IDs renvoient à `docs/SPEC.md`.
 La colonne « Backup » renvoie au dossier `Backups/vX` correspondant.
 
+## Lot R9, 5e tour : son des passages abîmés, barre pendant un passage, volume et sauts au clavier (22/11/2026) — Backup v156
+
+SPEC : VIEW-66, VIEW-67, VIEW-70, VIEW-73, VIEW-75, VIEW-76 `[~]` ; décision D-087.
+
+- Barre de lecture : un clic va directement à l'image exacte, même sur une vidéo lente à décoder.
+- Passage abîmé d'une vidéo : plus de son strident ni de clics ; la barre et le temps avancent pendant le passage ; un
+  clic dans une zone abîmée laisse le repère à l'endroit cliqué et une vidéo en pause reste en pause.
+- Volume : flèches haut / bas (+/- 1 %) ; curseur du volume réglable au clavier (Tab, puis flèches).
+- Maj + flèche droite / gauche : 5 s en avant / en arrière.
+- GIF : conversion plus légère ; la visionneuse seule ne prépare plus les GIF voisins.
+
 ## Lot R9, 4e tour : barre de lecture, passages abîmés, gros GIF, volume, ressources (21/11/2026) — Backup v155
 
 SPEC : VIEW-66, VIEW-67, VIEW-70, VIEW-72, VIEW-74 `[~]`, VIEW-73 mesuré ; décision D-086.

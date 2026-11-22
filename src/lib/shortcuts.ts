@@ -55,8 +55,9 @@ export const NOTE_SHORTCUTS: Record<"write", Shortcut> = {
 };
 
 /** Lecteur vidéo (VIEW-47) : son, vitesse d'un palier (convention de YouTube), boucle ; sous-titres
- *  (VIEW-52, C comme YouTube). */
-export type VideoAction = "mute" | "slower" | "faster" | "loop" | "subtitles";
+ *  (VIEW-52, C comme YouTube) ; volume +/- 1 % (VIEW-75, flèches haut / bas : libres dans la visionneuse) ; 5 s en
+ *  arrière / en avant (VIEW-76, Maj + flèche gauche / droite : la flèche seule change de média). */
+export type VideoAction = "mute" | "slower" | "faster" | "loop" | "subtitles" | "louder" | "quieter" | "back" | "forward";
 
 export const VIDEO_SHORTCUTS: Record<VideoAction, Shortcut> = {
   mute: { key: "m", label: "M" },
@@ -64,13 +65,22 @@ export const VIDEO_SHORTCUTS: Record<VideoAction, Shortcut> = {
   faster: { key: ">", label: ">" },
   loop: { key: "l", label: "L" },
   subtitles: { key: "c", label: "C" },
+  louder: { key: "ArrowUp", label: "↑" },
+  quieter: { key: "ArrowDown", label: "↓" },
+  back: { key: "ArrowLeft", shift: true, label: "Maj+←" },
+  forward: { key: "ArrowRight", shift: true, label: "Maj+→" },
 };
 
-/** Action du lecteur dont le raccourci correspond à la touche pressée (Maj et Verr. Maj ignorés :
- *  sur AZERTY, « > » est Maj + « < »). */
+/** Écart des raccourcis « 5 s en arrière / en avant » (VIEW-76). */
+export const SEEK_STEP_S = 5;
+
+/** Action du lecteur dont le raccourci correspond à la touche pressée (Verr. Maj ignoré ; Maj aussi, sauf pour les
+ *  sauts de 5 s : sur AZERTY, « > » est Maj + « < »). */
 export function videoActionFor(e: KeyboardEvent): VideoAction | null {
   if (e.altKey || e.metaKey || e.ctrlKey) return null;
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-  for (const [action, s] of Object.entries(VIDEO_SHORTCUTS) as [VideoAction, Shortcut][]) if (s.key === key) return action;
+  for (const [action, s] of Object.entries(VIDEO_SHORTCUTS) as [VideoAction, Shortcut][]) {
+    if (s.key === key && (s.shift === undefined || s.shift === e.shiftKey)) return action;
+  }
   return null;
 }

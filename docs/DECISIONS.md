@@ -2232,6 +2232,24 @@ outils de test vivaient dans un dossier temporaire qui change à chaque session,
 - Adresse directe des fichiers (`directUrl`, D-053) suivie de `?v=<empreinte>` : un fichier tourné garde son chemin,
   la fenêtre ne doit pas reprendre l'ancien.
 
+## D-087 — Lecteur, 5e tour : son des passages abîmés, horloge du passage, raccourcis (lot R9, 22/11/2026)
+
+- Son d'un passage abîmé (`media/passage.rs`) : ffmpeg avec `-err_detect crccheck+bitstream+buffer+careful` (paquets
+  dont le contrôle échoue : silence) ; puis `clean` : toute tranche de 10 ms contenant un échantillon au-delà de 1,5
+  (ou non fini) devient du silence (bruit d'un paquet abîmé décodé), fondus de 10 ms aux bords des silences de plus de
+  5 ms, son borné à ±1. `passageSound.ts` : fondus de 10 ms au départ et à l'arrêt, volume suivi en direct.
+- Barre de lecture : `ProgressBar` écrit aussi le texte du temps (plus `VideoControls`), et reçoit `timeOf` (horloge du
+  passage pendant un passage abîmé, sinon `currentTime`) et `passing` (boucle d'images de l'écran pendant le passage) ;
+  dernière durée connue gardée pendant le rechargement ; un saut attend `readyState >= HAVE_METADATA`. Clic : saut
+  exact direct (plus d'image clé d'abord), repère effacé APRÈS l'ordre de saut.
+- Passage abîmé (`useDamagedPassage.ts`) : `autoplay` coupé avant le rechargement ; toute lecture / pause pendant le
+  passage est celle de l'utilisateur, sauf la relance de MyBoard (horloge déjà en marche).
+- GIF (`media/gif.rs`) : `-crf 16`, `-threads 4` (décodage et encodage), `-filter_complex_threads 4` ; visionneuse
+  seule : aucun GIF voisin préparé (`navigation.ts`) ; vidéo cachée à l'opacité 0,01, GIF retiré 500 ms après le relais.
+- Raccourcis (`shortcuts.ts`) : `louder` / `quieter` (flèches haut / bas), `back` / `forward` (Maj + flèches, `shift`
+  exigé ; `Viewer.tsx` ne change plus de média sur Maj + flèche quand le média a un lecteur) ; `stepVolume` du lecteur
+  (centièmes entiers) ; curseur du volume atteint par Tab, jamais par la souris.
+
 ## D-086 — Lecteur, 4e tour : barre de lecture, passages abîmés, gros GIF, ressources (lot R9, 21/11/2026)
 
 - Protocole `media://` (`protocol.rs`) : une IMAGE demandée sans « Range » est toujours servie en entier (une `<img>` ne

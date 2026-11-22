@@ -172,6 +172,8 @@ function ViewerOverlay({ base }: { base: ListBase }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isTyping(e.target) || hasModalLayer() || e.ctrlKey || e.altKey || e.metaKey) return;
+      // Vidéo ou GIF : Maj + flèche gauche / droite = 5 s en arrière / en avant (VIEW-76, VideoStage.tsx).
+      if (e.shiftKey && hasPlayer && (e.key === "ArrowLeft" || e.key === "ArrowRight")) return;
       if (e.key === "ArrowLeft") void go(-1, e.repeat);
       else if (e.key === "ArrowRight") void go(1, e.repeat);
       else if (e.key === "f" || e.key === "F") setFullscreen(!useViewer.getState().fullscreen);

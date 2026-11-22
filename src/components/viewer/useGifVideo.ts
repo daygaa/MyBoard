@@ -25,6 +25,10 @@ const MARGIN_S = 0.25;
  *  6 images sautées, mesuré le 21/11) que le GIF couvre encore. */
 const SETTLE_FRAMES = 6;
 
+/** Le GIF est retiré ce temps après le relais (VIEW-70, retour du 22/11 : petit figement au relais) : la vidéo est déjà
+ *  affichée par-dessus ; retirer un gros GIF à la même image ajoutait du travail à celle-ci. */
+const RELEASE_MS = 500;
+
 export function useGifVideo(mediaId: number, enabled: boolean) {
   const [src, setSrc] = useState<string | null>(null);
   /** Adresse de secours (`media://`) si la lecture directe échoue. */
@@ -32,6 +36,13 @@ export function useGifVideo(mediaId: number, enabled: boolean) {
   const [failed, setFailed] = useState(false);
   /** La vidéo a pris le relais du GIF. */
   const [ready, setReady] = useState(false);
+  /** Le GIF (sous la vidéo) peut être retiré. */
+  const [released, setReleased] = useState(false);
+  useEffect(() => {
+    if (!ready) return;
+    const timer = window.setTimeout(() => setReleased(true), RELEASE_MS);
+    return () => clearTimeout(timer);
+  }, [ready]);
   const [loop, setLoop] = useState(true);
   /** Début de l'animation du GIF affiché (heure de la page). */
   const started = useRef(0);
@@ -94,6 +105,7 @@ export function useGifVideo(mediaId: number, enabled: boolean) {
     src,
     failed,
     ready,
+    released,
     loop,
     setLoop,
     onGifLoad: () => (started.current = performance.now()),

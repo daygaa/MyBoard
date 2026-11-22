@@ -4,7 +4,8 @@
 // - Échap : revient d'abord à la taille d'origine, puis ferme la visionneuse.
 // - Espace = lecture / pause ; image par image, vidéo en pause : touche « , ? » = reculer,
 //   touche « ; . » = avancer.
-// - M = son, < et > = vitesse, L = boucle (VIEW-47), avec un badge bref.
+// - M = son, < et > = vitesse, L = boucle (VIEW-47), avec un badge bref ; flèches haut / bas = volume +/- 1 %
+//   (VIEW-75, badge) ; Maj + flèche gauche / droite = 5 s en arrière / en avant (VIEW-76).
 // Lecture automatique, avec le son, en boucle (VIEW-26) ; fichier original lu par morceaux, directement sur le disque par
 // la fenêtre (VIEW-55, D-054 ; `media://` si ce n'est pas possible). Images clés lues par ffprobe : glissement du curseur
 // de la barre de progression fluide (ProgressBar.tsx).
@@ -25,7 +26,7 @@ import { api, directUrl, mediaUrl, THUMB, turnsOf, type MediaItem } from "@/lib/
 import { myboardDefault } from "@/components/solo/solo";
 import { openContextMenuAsync } from "@/lib/contextMenu";
 import { hasModalLayer, useEscape } from "@/lib/escape";
-import { videoActionFor, type VideoAction } from "@/lib/shortcuts";
+import { SEEK_STEP_S, videoActionFor, type VideoAction } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 import { isSilent, speedLabel, usePlayer } from "@/stores/player";
 import { usePreviewReady } from "@/stores/previews";
@@ -57,13 +58,15 @@ function isTyping(target: EventTarget | null): boolean {
 const toggle = (video: HTMLVideoElement | null) => void (video && (video.paused ? video.play() : video.pause()));
 
 /** Raccourci du lecteur (VIEW-47) appliqué ; renvoie le texte de son badge. */
-function runVideoShortcut(action: VideoAction): string {
+function runVideoShortcut(action: Exclude<VideoAction, "subtitles" | "back" | "forward">): string {
   const player = usePlayer.getState();
   if (action === "mute") player.toggleSound();
   else if (action === "loop") player.setLoop(!player.loop);
+  else if (action === "louder" || action === "quieter") player.stepVolume(action === "louder" ? 1 : -1);
   else player.stepSpeed(action === "faster" ? 1 : -1);
   const after = usePlayer.getState();
   if (action === "mute") return isSilent(after) ? "Son coupé" : "Son rétabli";
+  if (action === "louder" || action === "quieter") return isSilent(after) ? "Son coupé" : `Volume ${Math.round(after.volume * 100)} %`;
   if (action === "loop") return after.loop ? "Boucle activée" : "Boucle désactivée";
   return speedLabel(after.speed);
 }
@@ -148,9 +151,11 @@ export function VideoStage({ item, onClose, fallback }: { item: MediaItem; onClo
   }, [volume, muted, speed, loop, isGif]);
 
   // État lu par les raccourcis (installés une fois).
-  const live = useRef({ subs, gif, isGif, waiting });
+  /** Instant montré par la barre : horloge d'un passage abîmé (VIEW-67, 67.2), sinon celui de la vidéo. */
+  const timeOf = () => damage.time() ?? videoRef.current?.currentTime ?? 0;
+  const live = useRef({ subs, gif, isGif, waiting, timeOf });
   useEffect(() => {
-    live.current = { subs, gif, isGif, waiting };
+    live.current = { subs, gif, isGif, waiting, timeOf };
   });
 
   // Espace, image par image et raccourcis du lecteur (sauf pendant une saisie).
@@ -158,17 +163,25 @@ export function VideoStage({ item, onClose, fallback }: { item: MediaItem; onClo
     const onKey = (e: KeyboardEvent) => {
       const video = videoRef.current;
       if (!video || isTyping(e.target) || hasModalLayer() || e.ctrlKey || e.altKey) return;
-      const { subs: s, gif: g, isGif: gifShown, waiting: notYet } = live.current;
-      if (notYet && (e.code === "Space" || BACK_KEYS.includes(e.key) || FORWARD_KEYS.includes(e.key))) return;
+      const { subs: s, gif: g, isGif: gifShown, waiting: notYet, timeOf: shownTime } = live.current;
+      const action = videoActionFor(e);
+      const jump = action === "back" || action === "forward";
+      if (notYet && (e.code === "Space" || BACK_KEYS.includes(e.key) || FORWARD_KEYS.includes(e.key) || jump)) return;
       if (e.code === "Space") toggle(video);
       else if (BACK_KEYS.includes(e.key) || FORWARD_KEYS.includes(e.key)) {
         video.pause();
         const step = BACK_KEYS.includes(e.key) ? -frame.current : frame.current;
-        video.currentTime = Math.min(video.duration || 0, Math.max(0, video.currentTime + step));
+        video.currentTime = Math.min(video.duration || 0, Math.max(0, shownTime() + step));
+      } else if (jump) {
+        // 5 s en arrière / en avant (VIEW-76), depuis l'instant montré ; commandes affichées : encore 3 s.
+        if (!Number.isFinite(video.duration)) return;
+        video.currentTime = Math.min(video.duration, Math.max(0, shownTime() + (action === "back" ? -SEEK_STEP_S : SEEK_STEP_S)));
+        restartIdle();
       } else {
-        const action = videoActionFor(e);
-        if (!action || (gifShown && action === "mute")) return;
-        const speed = action === "slower" || action === "faster";
+        const sound = action === "mute" || action === "louder" || action === "quieter";
+        if (!action || (gifShown && sound)) return;
+        // Vitesse et volume : badge plus long et commandes affichées (appuis répétés).
+        const speed = action === "slower" || action === "faster" || action === "louder" || action === "quieter";
         if (action === "subtitles") showBadge(s.toggle());
         else if (gifShown && action === "loop") {
           g.setLoop(!g.loop);
@@ -198,7 +211,7 @@ export function VideoStage({ item, onClose, fallback }: { item: MediaItem; onClo
         // Curseur normal sur le fond ; main ou pointeur seulement sur la vidéo (VIEW-31).
         className="absolute inset-0 touch-none select-none"
       >
-        {waiting && !light && (
+        {isGif && !gif.released && !light && (
           <img
             // Lu directement sur le disque (VIEW-70 : un GIF de plus de 64 Mo arrivait coupé par `media://`).
             src={viaProtocol ? mediaUrl(item) : directUrl(item)}
@@ -260,7 +273,9 @@ export function VideoStage({ item, onClose, fallback }: { item: MediaItem; onClo
             transform,
             transition,
             willChange: "transform",
-            ...(isGif && { objectFit: "none", objectPosition: "0 0", opacity: gif.ready ? 1 : 0 }),
+            // Avant le relais : opacité 0,01, pas 0 (VIEW-70 : une vidéo à 0 n'est pas dessinée par la fenêtre, sa couche
+            // était créée au relais : petit figement) ; invisible à l'œil, elle est à l'instant du GIF.
+            ...(isGif && { objectFit: "none", objectPosition: "0 0", opacity: gif.ready ? 1 : 0.01 }),
           }}
         />
         <canvas
@@ -287,7 +302,7 @@ export function VideoStage({ item, onClose, fallback }: { item: MediaItem; onClo
         {zoomed && <ZoomBadge scale={view.scale} />}
         <PlayerBadge text={badge.text} />
       </div>
-      <VideoControls videoRef={videoRef} subs={subs} gif={gifControls} keyframes={keyframes ?? NO_KEYFRAMES} />
+      <VideoControls videoRef={videoRef} subs={subs} gif={gifControls} keyframes={keyframes ?? NO_KEYFRAMES} timeOf={timeOf} passing={damage.frozen} />
     </>
   );
 }

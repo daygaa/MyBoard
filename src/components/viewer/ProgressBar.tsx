@@ -6,9 +6,13 @@
 // lues par ffprobe : presque rien à décoder, 62 à 65 ms par saut sur une vidéo 4K HEVC), puis l'image exacte quand il
 // s'arrête ; glissement lent : l'image exacte ; au relâchement, l'instant exact.
 // Vidéo lente à décoder (VIEW-66 : AV1 2560×1440 à 60 i/s, une image clé toutes les 2,5 s : un saut exact décode
-// jusqu'à 149 images) : un clic montre d'abord l'image clé qui précède, puis l'image exacte ; un glissement, même lent,
-// suit les images clés, puis l'image exacte quand il s'arrête. « Lente » : le dernier saut exact a duré plus de SLOW_MS, ou,
-// d'avance, une vidéo plus grande que 1920×1080 aux images clés espacées d'au moins 1,5 s.
+// jusqu'à 149 images) : un glissement, même lent, suit les images clés, puis l'image exacte quand il s'arrête ; un clic
+// va directement à l'image exacte (66.4, retour du 22/11 : l'image clé montrée d'abord n'était pas compréhensible).
+// « Lente » : le dernier saut exact a duré plus de SLOW_MS, ou, d'avance, une vidéo plus grande que 1920×1080 aux
+// images clés espacées d'au moins 1,5 s.
+// Passage abîmé (VIEW-67, useDamagedPassage.ts) : repère et temps suivent l'horloge du passage (`timeOf`, 67.2) ;
+// pendant le rechargement de la vidéo, la durée connue est gardée (le repère repartait de 0, 67.3) et un saut demandé
+// attend que la vidéo soit prête.
 // Vidéo arrivée à sa fin (en pause) : un clic dans la barre la relance (VIEW-68, réponse Q89 : pas un glissement).
 // Repère et remplissage écrits à chaque image pendant la lecture, et aussi après chaque saut, pause, fin ou reprise
 // (VIEW-72 : boucle activée, curseur glissé jusqu'à la fin : la vidéo repartait au début, le repère restait à la fin).
@@ -21,7 +25,7 @@
 // la fin. Le repère va tout de suite à l'endroit visé et y reste jusqu'au saut (VIEW-66, 66.2 : clics rapides, il
 // attendait la fin du saut précédent ; 66.3 : vidéo lente, il passait par l'image clé qui précède).
 
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 
 import { formatDuration } from "@/lib/format";
 
@@ -65,9 +69,20 @@ function snap(time: number, keyframes: number[], far = MAX_SNAP): number {
   return Math.min(time, keyframes[found] + AFTER_KEY);
 }
 
-/** `onScrub` : vidéo mise en pause le temps du geste (VIEW-72), pour que le bouton garde « Pause ». */
-export function ProgressBar({ video, keyframes, onScrub }: { video: HTMLVideoElement; keyframes: number[]; onScrub: (on: boolean) => void }) {
+/** Temps et barre de progression. `onScrub` : vidéo mise en pause le temps du geste (VIEW-72), pour que le bouton garde
+ *  « Pause » ; `timeOf` : instant montré (horloge d'un passage abîmé, sinon celui de la vidéo) ; `passing` : passage
+ *  abîmé en cours (VIEW-67). */
+export function ProgressBar({ video, keyframes, onScrub, timeOf, passing }: { video: HTMLVideoElement; keyframes: number[]; onScrub: (on: boolean) => void; timeOf: () => number; passing: boolean }) {
   const [hover, setHover] = useState<{ x: number; time: number } | null>(null);
+  const timeRef = useRef(timeOf);
+  timeRef.current = timeOf;
+  /** Dernière durée connue : gardée pendant le rechargement d'un passage abîmé (la vidéo n'en a plus, 67.3). */
+  const known = useRef(0);
+  const length = () => {
+    const d = video.duration;
+    if (Number.isFinite(d) && d > 0) known.current = d;
+    return known.current;
+  };
   /** Temps sous le curseur pendant un glissement (le repère le suit) ; null sinon. */
   const [drag, setDrag] = useState<number | null>(null);
   const dragRef = useRef<number | null>(null);
@@ -78,17 +93,23 @@ export function ProgressBar({ video, keyframes, onScrub }: { video: HTMLVideoEle
   const slow = useRef({ exactSince: 0, measured: false, ended: false });
   /** Clic ou glisser en cours, et si la vidéo jouait avant (reprise au relâchement, VIEW-72). */
   const press = useRef({ active: false, playing: false });
-  const duration = video.duration || 0;
-  const played = duration ? ((drag ?? video.currentTime) / duration) * 100 : 0;
+  const duration = length();
+  const played = duration ? (Math.min(duration, drag ?? timeOf()) / duration) * 100 : 0;
   const fillRef = useRef<HTMLDivElement>(null);
   const dotRef = useRef<HTMLDivElement>(null);
-  /** Repère et remplissage écrits directement (sans redessiner la barre). */
+  const textRef = useRef<HTMLSpanElement>(null);
+  /** Repère, remplissage et temps écrits directement (sans redessiner la barre). */
   const paint = () => {
-    const d = video.duration || 0;
-    const at = d ? `${(Math.min(d, dragRef.current ?? video.currentTime) / d) * 100}%` : "0%";
+    const d = length();
+    const now = timeRef.current();
+    const at = d ? `${(Math.min(d, dragRef.current ?? now) / d) * 100}%` : "0%";
     if (fillRef.current) fillRef.current.style.width = at;
     if (dotRef.current) dotRef.current.style.left = at;
+    const text = `${clock(now)} / ${clock(d)}`;
+    if (textRef.current && textRef.current.textContent !== text) textRef.current.textContent = text;
   };
+  // Après chaque dessin de la barre (temps compris : il n'est écrit que par `paint`).
+  useLayoutEffect(paint);
   const showDrag = (time: number | null) => {
     dragRef.current = time;
     setDrag(time);
@@ -122,26 +143,37 @@ export function ProgressBar({ video, keyframes, onScrub }: { video: HTMLVideoEle
       for (const name of events) video.removeEventListener(name, start);
     };
   }, [video]);
+  // Passage abîmé (67.2) : la vidéo, à la vitesse 0, ne présente plus d'images ; repère et temps suivent l'horloge du
+  // passage à chaque image de l'écran, le temps du passage seulement (quelques secondes).
+  const passingRef = useRef(passing);
+  passingRef.current = passing;
+  useEffect(() => {
+    if (!passing) return;
+    let frame = 0;
+    const loop = () => {
+      paint();
+      frame = requestAnimationFrame(loop);
+    };
+    frame = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(frame);
+  }, [passing]);
 
   /** Vidéo lente à décoder : mesurée, sinon devinée (VIEW-66). */
   const isSlow = () => slow.current.measured || slowGuess(video, keyframes);
   // Lance le saut en attente quand le précédent est terminé (le dernier demandé seulement).
   const flush = () => {
     const s = seeks.current;
-    if (video.seeking) return;
+    // Vidéo rechargée après un passage abîmé : le saut attend qu'elle soit prête (`seeked` de sa mise en place, 67.3).
+    if (video.seeking || video.readyState < HTMLMediaElement.HAVE_METADATA) return;
     const since = slow.current.exactSince;
     if (since) {
       slow.current.exactSince = 0;
-      slow.current.measured = performance.now() - since > SLOW_MS;
+      // Pas mesuré si un passage abîmé l'a interrompu (rechargement compris).
+      if (!passingRef.current) slow.current.measured = performance.now() - since > SLOW_MS;
     }
     if (s.pending === null) return;
     const time = s.pending;
     s.pending = null;
-    if (s.final) {
-      s.final = false;
-      // Pendant un glisser, le repère reste sous la souris.
-      if (!press.current.active || !s.moved) showDrag(null);
-    }
     // Même instant que le saut qui vient de finir (la lecture, relancée au relâchement, a déjà un peu avancé) : pas
     // de 2e saut identique (VIEW-72 : 1 s de plus sur une vidéo lente).
     const again = Math.abs(time - s.last) <= 0.001 && Math.abs(video.currentTime - time) < 0.3;
@@ -150,6 +182,12 @@ export function ProgressBar({ video, keyframes, onScrub }: { video: HTMLVideoEle
       // Saut exact (pas juste après une image clé) : sa durée est mesurée.
       if (time !== snap(time, keyframes, Infinity)) slow.current.exactSince = performance.now();
       video.currentTime = time;
+    }
+    // Après le saut : le repère prend l'instant visé (en pause, il restait 2 images à l'ancienne place, 66.4).
+    if (s.final) {
+      s.final = false;
+      // Pendant un glisser, le repère reste sous la souris.
+      if (!press.current.active || !s.moved) showDrag(null);
     }
   };
   const flushRef = useRef(flush);
@@ -167,15 +205,6 @@ export function ProgressBar({ video, keyframes, onScrub }: { video: HTMLVideoEle
     s.pending = time;
     s.final = final;
     flush();
-  };
-  /** Vidéo lente : l'image clé qui précède d'abord (presque rien à décoder), puis l'image exacte (VIEW-66). */
-  const requestTwice = (time: number, final = false) => {
-    const key = snap(time, keyframes, Infinity);
-    if (key < time - 0.05) {
-      request(key);
-      Object.assign(seeks.current, { pending: time, final: final || seeks.current.final });
-      flush();
-    } else request(time, final);
   };
   /** Glissement : vite, l'image clé qui précède le curseur quand il en atteint une nouvelle (jamais en arrière), puis
    *  l'image exacte dès qu'il s'arrête ; lentement, l'image exacte sous le curseur (retour du 06/11 : en mêlant les
@@ -244,62 +273,65 @@ export function ProgressBar({ video, keyframes, onScrub }: { video: HTMLVideoEle
   };
 
   return (
-    <div
-      data-zone="visionneuse.lecteur.progression"
-      className="group relative flex h-8 min-w-0 flex-1 cursor-pointer items-center"
-      onPointerDown={(e) => {
-        if (!duration) return;
-        e.currentTarget.setPointerCapture(e.pointerId);
-        const s = seeks.current;
-        const time = held(timeAt(e).time);
-        // `last` oublié : un nouveau clic au même endroit saute de nouveau (image par image entre-temps…).
-        Object.assign(s, { moved: false, key: null, speed: 0, time, at: performance.now(), last: -1 });
-        slow.current.ended = video.ended;
-        // En pause pendant tout le geste, reprise au relâchement si elle jouait (VIEW-72).
-        const playing = !video.paused && !video.ended;
-        press.current = { active: true, playing };
-        if (playing) {
-          onScrub(true);
-          video.pause();
-        }
-        // Clic : le repère va tout de suite à l'endroit cliqué (66.2, 66.3) ; saut à l'instant exact (vidéo lente :
-        // l'image clé qui précède d'abord, le repère reste à l'endroit cliqué).
-        showDrag(time);
-        if (isSlow()) requestTwice(time, true);
-        else request(time, true);
-      }}
-      onPointerMove={(e) => {
-        const at = timeAt(e);
-        setHover(at);
-        if (!duration || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
-        seeks.current.moved = true;
-        dragTo(held(at.time));
-      }}
-      onPointerUp={(e) => duration && release(timeAt(e).time)}
-      onLostPointerCapture={() => {
-        // Capture perdue sans relâchement (autre fenêtre devant…) : relâché à l'endroit visé.
-        if (press.current.active) release(dragRef.current ?? video.currentTime);
-        if (seeks.current.pending === null && dragRef.current !== null) showDrag(null);
-      }}
-      onPointerLeave={() => setHover(null)}
-    >
-      <div className="relative h-1 w-full rounded-full bg-white/15 transition-[height] group-hover:h-1.5">
-        <div className="absolute inset-y-0 left-0 rounded-full bg-white/25" style={{ width: `${buffered}%` }} />
-        <div ref={fillRef} className="absolute inset-y-0 left-0 rounded-full bg-[#d9a94e]" style={{ width: `${played}%` }} />
-        <div
-          ref={dotRef}
-          className="absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#d9a94e] opacity-0 transition-opacity group-hover:opacity-100"
-          style={{ left: `${played}%` }}
-        />
+    <>
+      {/* Temps : écrit par `paint` seulement. */}
+      <span ref={textRef} className="shrink-0 font-mono text-xs text-zinc-300 tabular-nums" />
+      <div
+        data-zone="visionneuse.lecteur.progression"
+        className="group relative flex h-8 min-w-0 flex-1 cursor-pointer items-center"
+        onPointerDown={(e) => {
+          if (!duration) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          const s = seeks.current;
+          const time = held(timeAt(e).time);
+          // `last` oublié : un nouveau clic au même endroit saute de nouveau (image par image entre-temps…).
+          Object.assign(s, { moved: false, key: null, speed: 0, time, at: performance.now(), last: -1 });
+          slow.current.ended = video.ended;
+          // En pause pendant tout le geste, reprise au relâchement si elle jouait (VIEW-72).
+          const playing = !video.paused && !video.ended;
+          press.current = { active: true, playing };
+          if (playing) {
+            onScrub(true);
+            video.pause();
+          }
+          // Clic : le repère va tout de suite à l'endroit cliqué (66.2, 66.3) ; saut à l'instant exact, même pour une
+          // vidéo lente (66.4 : plus d'image clé montrée avant).
+          showDrag(time);
+          request(time, true);
+        }}
+        onPointerMove={(e) => {
+          const at = timeAt(e);
+          setHover(at);
+          if (!duration || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+          seeks.current.moved = true;
+          dragTo(held(at.time));
+        }}
+        onPointerUp={(e) => duration && release(timeAt(e).time)}
+        onLostPointerCapture={() => {
+          // Capture perdue sans relâchement (autre fenêtre devant…) : relâché à l'endroit visé.
+          if (press.current.active) release(dragRef.current ?? video.currentTime);
+          if (seeks.current.pending === null && dragRef.current !== null) showDrag(null);
+        }}
+        onPointerLeave={() => setHover(null)}
+      >
+        <div className="relative h-1 w-full rounded-full bg-white/15 transition-[height] group-hover:h-1.5">
+          <div className="absolute inset-y-0 left-0 rounded-full bg-white/25" style={{ width: `${buffered}%` }} />
+          <div ref={fillRef} className="absolute inset-y-0 left-0 rounded-full bg-[#d9a94e]" style={{ width: `${played}%` }} />
+          <div
+            ref={dotRef}
+            className="absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#d9a94e] opacity-0 transition-opacity group-hover:opacity-100"
+            style={{ left: `${played}%` }}
+          />
+        </div>
+        {hover && (
+          <span
+            className="pointer-events-none absolute bottom-full mb-1 -translate-x-1/2 rounded bg-black/85 px-1.5 py-0.5 font-mono text-[11px] text-white"
+            style={{ left: hover.x }}
+          >
+            {clock(hover.time)}
+          </span>
+        )}
       </div>
-      {hover && (
-        <span
-          className="pointer-events-none absolute bottom-full mb-1 -translate-x-1/2 rounded bg-black/85 px-1.5 py-0.5 font-mono text-[11px] text-white"
-          style={{ left: hover.x }}
-        >
-          {clock(hover.time)}
-        </span>
-      )}
-    </div>
+    </>
   );
 }
