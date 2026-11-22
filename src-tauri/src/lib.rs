@@ -203,6 +203,7 @@ pub fn run() {
             media::subtitles::video_subtitles,
             media::keyframes::video_keyframes,
             media::passage::passage_audio,
+            solo::placement::solo_grow,
             media::subtitles::subtitle_cues,
             media::subtitles::import_subtitle,
             media::subtitles::remove_imported_subtitle,

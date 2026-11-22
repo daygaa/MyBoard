@@ -3,6 +3,13 @@
 Format : une entrée par tâche livrée, la plus récente en haut. Les IDs renvoient à `docs/SPEC.md`.
 La colonne « Backup » renvoie au dossier `Backups/vX` correspondant.
 
+## Lot R9, 9e tour : visionneuse seule, GIF et élargissement (22/11/2026) — Backup v160
+
+SPEC : VIEW-78 `[~]`.
+
+- Visionneuse seule : un GIF a sa largeur minimale dès son affichage (sa barre de lecture n'est plus coupée) ; une
+  fenêtre trop étroite s'élargit en un seul mouvement.
+
 ## Lot R9, 8e tour : largeur minimale de la visionneuse seule (22/11/2026) — Backup v159
 
 SPEC : VIEW-78 `[~]` (78.4 `[x]`).

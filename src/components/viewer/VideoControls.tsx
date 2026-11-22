@@ -7,9 +7,10 @@
 // GIF (VIEW-54) : mêmes commandes, son grisé, boucle à part.
 
 import { useContext, useEffect, useReducer, useRef, useState, type RefObject } from "react";
-import { currentMonitor, getCurrentWindow, LogicalSize, PhysicalPosition } from "@tauri-apps/api/window";
+import { currentMonitor, getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { Captions, Pause, Play, Repeat, Volume1, Volume2, VolumeX } from "lucide-react";
 
+import { api } from "@/lib/api";
 import { VIDEO_SHORTCUTS } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 import { isSilent, SPEEDS, speedLabel, usePlayer } from "@/stores/player";
@@ -47,14 +48,17 @@ function useSoloMinWidth(bar: RefObject<HTMLDivElement | null>, chars: number) {
     const el = bar.current;
     const win = getCurrentWindow();
     if (!el || !chars || !win.label.startsWith("seule-")) return;
-    const progress = el.querySelector<HTMLElement>('[data-zone="visionneuse.lecteur.progression"]');
-    const time = progress?.previousElementSibling;
-    if (!progress || !(time instanceof HTMLElement) || !time.textContent) return;
-    const width = (e: Element) => e.getBoundingClientRect().width;
-    // Seule la barre d'avancement change de largeur : la barre au plus étroit, avec le temps le plus long.
-    const longest = (width(time) / time.textContent.length) * (2 * chars + 3);
-    const min = Math.ceil(width(el) - width(progress) + PROGRESS_MIN_PX - width(time) + longest + 2 * SOLO_EDGE);
+    let cancelled = false;
     void (async () => {
+      // Police des chiffres chargée d'abord (mesurée avec la police de secours, plus étroite : 10 px de marge en moins).
+      await document.fonts.ready;
+      const progress = el.querySelector<HTMLElement>('[data-zone="visionneuse.lecteur.progression"]');
+      const time = progress?.previousElementSibling;
+      if (cancelled || !progress || !(time instanceof HTMLElement) || !time.textContent) return;
+      const width = (e: Element) => e.getBoundingClientRect().width;
+      // Seule la barre d'avancement change de largeur : la barre au plus étroit, avec le temps le plus long.
+      const longest = (width(time) / time.textContent.length) * (2 * chars + 3);
+      const min = Math.ceil(width(el) - width(progress) + PROGRESS_MIN_PX - width(time) + longest + 2 * SOLO_EDGE);
       const factor = await win.scaleFactor();
       const inner = await win.innerSize();
       const outer = await win.outerSize();
@@ -65,13 +69,16 @@ function useSoloMinWidth(bar: RefObject<HTMLDivElement | null>, chars: number) {
         const screen = await currentMonitor();
         let x = pos.x - Math.round(growth / 2);
         if (screen) x = Math.max(screen.position.x, Math.min(x, screen.position.x + screen.size.width - outer.width - growth));
-        await win.setPosition(new PhysicalPosition(x, pos.y));
-        await win.setSize(new LogicalSize(min, inner.height / factor));
+        // Place et largeur d'un coup (deux appels : la fenêtre se déplaçait, puis un « prolongement » apparaissait).
+        await api.soloGrow(x, outer.width + growth);
       }
       // Le minimum de Windows vaut pour le cadre, bords invisibles compris (2 × 8 px mesurés) : ajoutés.
       await win.setMinSize(new LogicalSize(min + (outer.width - inner.width) / factor, SOLO_MIN.h));
     })().catch(() => {});
-    return () => void win.setMinSize(new LogicalSize(SOLO_MIN.w, SOLO_MIN.h)).catch(() => {});
+    return () => {
+      cancelled = true;
+      void win.setMinSize(new LogicalSize(SOLO_MIN.w, SOLO_MIN.h)).catch(() => {});
+    };
   }, [bar, chars]);
 }
 
@@ -146,8 +153,13 @@ export function VideoControls({ videoRef, subs, gif, keyframes, timeOf, passing 
   const barRef = useRef<HTMLDivElement>(null);
   /** Caractères de la durée (« 1:02:03 » : 7), la dernière connue (rechargement d'un passage abîmé : plus de durée). */
   const chars = useRef(0);
-  const duration = videoRef.current?.duration ?? 0;
-  if (Number.isFinite(duration) && duration > 0) chars.current = clock(duration).length;
+  // Seulement une fois la barre affichée (1er dessin : pas encore de vidéo, pas de barre ; l'effet attend `chars`).
+  const shown = videoRef.current;
+  const duration = shown?.duration ?? 0;
+  if (shown && Number.isFinite(duration) && duration > 0) chars.current = clock(duration).length;
+  // Pas encore de durée (GIF dont la vidéo n'a pas pris le relais : barre déjà affichée, « 0:00 / 0:00 ») : comme une
+  // vidéo dès l'affichage (VIEW-78, retour du 22/11 : la fenêtre descendait à 480 px et coupait la barre).
+  else if (shown && !chars.current) chars.current = clock(0).length;
   useSoloMinWidth(barRef, chars.current);
   const player = usePlayer();
   const { volume, muted, setVolume, toggleSound } = player;

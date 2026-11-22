@@ -194,6 +194,30 @@ fn read(window: &WebviewWindow, previous: Option<Placement>) -> Option<Placement
     Some(placement)
 }
 
+/// Visionneuse seule trop étroite pour sa vidéo : place et largeur du cadre (pixels de l'écran) changées en UN appel à
+/// Windows (VIEW-78, retour du 22/11 : déplacée puis élargie en deux temps, on voyait la fenêtre puis un « prolongement »
+/// à sa droite).
+#[tauri::command]
+pub fn solo_grow(window: WebviewWindow, x: i32, width: i32) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::RECT;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowRect, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER, SetWindowPos};
+
+        let hwnd = window.hwnd().map_err(|e| e.to_string())?;
+        // SAFETY : fenêtre vivante ; lecture de sa place, puis simple changement de place et de taille.
+        unsafe {
+            let mut r: RECT = std::mem::zeroed();
+            if GetWindowRect(hwnd.0, &mut r) != 0 {
+                SetWindowPos(hwnd.0, std::ptr::null_mut(), x, r.top, width, r.bottom - r.top, SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (window, x, width);
+    Ok(())
+}
+
 #[cfg(windows)]
 fn apply(window: &WebviewWindow, p: Placement) {
     use windows_sys::Win32::Foundation::RECT;

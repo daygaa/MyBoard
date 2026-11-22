@@ -479,6 +479,8 @@ export const api = {
   /** Vidéo d'un GIF : adresse `media://` relative et, si possible, lue directement sur le disque (VIEW-70). */
   /** Son d'un passage abîmé (VIEW-67) : 48 000 échantillons par seconde, 2 voies, f32 entrelacés. */
   passageAudio: (id: number, from: number, to: number) => invoke<ArrayBuffer>("passage_audio", { id, from, to }),
+  /** Visionneuse seule : place (x) et largeur du cadre, en pixels de l'écran, changées d'un coup (VIEW-78). */
+  soloGrow: (x: number, width: number) => invoke<void>("solo_grow", { x, width }),
   prepareGif: (id: number) => invoke<{ path: string; direct: string | null }>("prepare_gif", { id }),
   /** Sous-titres d'une vidéo (VIEW-52) : fichiers à côté, puis pistes intégrées. */
   videoSubtitles: (id: number) => invoke<SubTrack[]>("video_subtitles", { id }),
