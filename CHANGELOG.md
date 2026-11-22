@@ -3,6 +3,14 @@
 Format : une entrée par tâche livrée, la plus récente en haut. Les IDs renvoient à `docs/SPEC.md`.
 La colonne « Backup » renvoie au dossier `Backups/vX` correspondant.
 
+## Lot R9, 10e tour : élargissement de la visionneuse seule, processeur des GIF (22/11/2026) — Backup v161
+
+SPEC : VIEW-78 `[~]`, VIEW-79 `[~]`.
+
+- Visionneuse seule : quand la fenêtre s'élargit pour une vidéo, la partie ajoutée a tout de suite les couleurs de la
+  page (plus de bande sombre unie qui se fusionnait ensuite).
+- GIF : la conversion en vidéo prend environ moitié moins de processeur (relais par la vidéo un peu plus tard).
+
 ## Lot R9, 9e tour : visionneuse seule, GIF et élargissement (22/11/2026) — Backup v160
 
 SPEC : VIEW-78 `[~]`.

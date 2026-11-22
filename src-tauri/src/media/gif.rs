@@ -14,6 +14,9 @@
 //! Conversion plus légère (VIEW-73, réponse Q101 A du 22/11, à juger à l'œil) : qualité 16 au lieu de 10, 4 fils pour
 //! le décodage, les filtres et l'encodage. Mesuré le 22/11 (16 cœurs) : GIF de 71,8 Mo : processeur 23,1 → 16,7 s, pic
 //! 13,2 → 8,8 cœurs, 2,6 → 2,8 s, vidéo 37,6 → 15,6 Mo ; fidélité (SSIM, 6 GIF SFW) en baisse de 0,0002 à 0,015.
+//! 2 fils au lieu de 4 (VIEW-79, retour du 22/11 : MyBoard à 38-40 % du processeur à l'ouverture de ce GIF). Mesuré le
+//! 22/11 (ffmpeg seul, moyenne sur 1 s comme le Gestionnaire des tâches) : pic 40-43 % → 23-24 %, processeur 18-20 →
+//! 14-15 s, durée 3,2-4,5 → 4,5-5,0 s (relais un peu plus tard) ; 1 fil : pic 11 %, mais 9,6 s.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -28,6 +31,8 @@ use crate::ffmpeg::{self, Ffmpeg};
 
 /// Couleur du fond de la visionneuse (`--viewer-bg`, index.css).
 const VIEWER_BG: &str = "0x0d0e12";
+/// Fils de ffmpeg pour le décodage, les filtres et l'encodage (VIEW-79).
+const THREADS: &str = "2";
 /// Une conversion à la fois : un GIF demandé deux fois (ouverture, voisin) n'est converti qu'une fois.
 static CONVERTING: Mutex<()> = Mutex::new(());
 
@@ -53,7 +58,7 @@ fn convert(ff: &Ffmpeg, gif: &Path, out: &Path) -> Result<(), String> {
     std::fs::create_dir_all(out.parent().unwrap_or(Path::new("."))).map_err(|e| e.to_string())?;
     let part = out.with_extension("part.mp4");
     let mut cmd = ffmpeg::command(&ff.ffmpeg);
-    cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-filter_complex_threads", "4", "-threads", "4", "-i"])
+    cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-filter_complex_threads", THREADS, "-threads", THREADS, "-i"])
         .arg(gif)
         // Fond tiré du GIF lui-même (même minutage que ses images), puis le GIF posé dessus.
         .args([
@@ -63,7 +68,7 @@ fn convert(ff: &Ffmpeg, gif: &Path, out: &Path) -> Result<(), String> {
             ),
         ])
         // Durée de chaque image du GIF gardée telle quelle (pas de rythme fixe).
-        .args(["-map", "[v]", "-an", "-fps_mode", "vfr", "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-threads", "4"])
+        .args(["-map", "[v]", "-an", "-fps_mode", "vfr", "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-threads", THREADS])
         .args(["-force_key_frames", "expr:gte(t,n_forced*1)", "-movflags", "+faststart"])
         .arg(&part)
         .stdout(Stdio::null())

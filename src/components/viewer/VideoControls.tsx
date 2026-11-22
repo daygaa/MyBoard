@@ -43,6 +43,34 @@ function useVideoEvents(ref: RefObject<HTMLVideoElement | null>) {
  *  Image : 480 px (solo/windows.rs). Fenêtre plus étroite que le nouveau minimum : élargie. */
 const SOLO_EDGE = 15;
 const SOLO_MIN = { w: 480, h: 360 };
+
+/** Bandes de couleur de la visionneuse seule, de haut en bas : [bas en pixels de la fenêtre, 0xRRGGBB] (barre de titre,
+ *  scène, barre du bas, avec leurs traits). Windows en peint la partie ajoutée d'une fenêtre élargie, le temps que
+ *  WebView2 y redessine la page (VIEW-78, 78.8 : avant, une bande sombre unie, deux « morceaux » qui se fusionnaient). */
+function soloBands(factor: number): [number, number][] {
+  const rgb = (css: string) => {
+    const [r = 0, g = 0, b = 0] = (css.match(/[\d.]+/g) ?? []).map(Number);
+    return (r << 16) | (g << 8) | b;
+  };
+  const bands: [number, number][] = [];
+  const add = (bottom: number, color: string) => {
+    const y = Math.round(bottom * factor);
+    if (y > (bands.at(-1)?.[0] ?? 0)) bands.push([y, rgb(color)]);
+  };
+  for (const zone of ["barre-titre", "visionneuse.scene", "visionneuse.barre"]) {
+    const el = document.querySelector(`[data-zone="${zone}"]`);
+    if (!el) continue;
+    const r = el.getBoundingClientRect();
+    const s = getComputedStyle(el);
+    const top = parseFloat(s.borderTopWidth) || 0;
+    const bottom = parseFloat(s.borderBottomWidth) || 0;
+    if (top) add(r.top + top, s.borderTopColor);
+    add(r.bottom - bottom, s.backgroundColor);
+    if (bottom) add(r.bottom, s.borderBottomColor);
+  }
+  add(window.innerHeight, getComputedStyle(document.body).backgroundColor);
+  return bands;
+}
 function useSoloMinWidth(bar: RefObject<HTMLDivElement | null>, chars: number) {
   useEffect(() => {
     const el = bar.current;
@@ -70,7 +98,7 @@ function useSoloMinWidth(bar: RefObject<HTMLDivElement | null>, chars: number) {
         let x = pos.x - Math.round(growth / 2);
         if (screen) x = Math.max(screen.position.x, Math.min(x, screen.position.x + screen.size.width - outer.width - growth));
         // Place et largeur d'un coup (deux appels : la fenêtre se déplaçait, puis un « prolongement » apparaissait).
-        await api.soloGrow(x, outer.width + growth);
+        await api.soloGrow(x, outer.width + growth, soloBands(factor));
       }
       // Le minimum de Windows vaut pour le cadre, bords invisibles compris (2 × 8 px mesurés) : ajoutés.
       await win.setMinSize(new LogicalSize(min + (outer.width - inner.width) / factor, SOLO_MIN.h));

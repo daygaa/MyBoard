@@ -197,24 +197,52 @@ fn read(window: &WebviewWindow, previous: Option<Placement>) -> Option<Placement
 /// Visionneuse seule trop étroite pour sa vidéo : place et largeur du cadre (pixels de l'écran) changées en UN appel à
 /// Windows (VIEW-78, retour du 22/11 : déplacée puis élargie en deux temps, on voyait la fenêtre puis un « prolongement »
 /// à sa droite).
+///
+/// `bands` : bandes de couleur de la page, de haut en bas (bas de chaque bande en pixels de la fenêtre, couleur
+/// 0xRRGGBB : barre de titre, scène, barre du bas, avec leurs traits). Retour du 22/11 sur la v160 (78.8) : WebView2
+/// met ~2 images (30 à 50 ms) à redessiner la page à la nouvelle largeur ; la partie ajoutée restait d'ici là une bande
+/// sombre unie, sans barre de titre ni barre du bas : on voyait deux « morceaux » se fusionner. Elle est maintenant
+/// peinte aussitôt aux couleurs de la page, sur la fenêtre elle-même, sous la page (le cadre de WebView2 ne se peint
+/// pas lui-même).
 #[tauri::command]
-pub fn solo_grow(window: WebviewWindow, x: i32, width: i32) -> Result<(), String> {
+pub fn solo_grow(window: WebviewWindow, x: i32, width: i32, bands: Vec<(i32, u32)>) -> Result<(), String> {
     #[cfg(windows)]
     {
         use windows_sys::Win32::Foundation::RECT;
-        use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowRect, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER, SetWindowPos};
+        use windows_sys::Win32::Graphics::Gdi::{CreateSolidBrush, DCX_CACHE, DCX_CLIPSIBLINGS, DeleteObject, FillRect, GetDCEx, ReleaseDC, ValidateRect};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetClientRect, GetWindowRect, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER, SetWindowPos};
 
-        let hwnd = window.hwnd().map_err(|e| e.to_string())?;
-        // SAFETY : fenêtre vivante ; lecture de sa place, puis simple changement de place et de taille.
+        let hwnd = window.hwnd().map_err(|e| e.to_string())?.0;
+        // SAFETY : fenêtre vivante ; lecture de sa place, changement de place et de taille, puis peinture de sa partie
+        // ajoutée (contexte de dessin rendu aussitôt, pinceaux détruits).
         unsafe {
-            let mut r: RECT = std::mem::zeroed();
-            if GetWindowRect(hwnd.0, &mut r) != 0 {
-                SetWindowPos(hwnd.0, std::ptr::null_mut(), x, r.top, width, r.bottom - r.top, SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+            let (mut r, mut before, mut after): (RECT, RECT, RECT) = (std::mem::zeroed(), std::mem::zeroed(), std::mem::zeroed());
+            if GetWindowRect(hwnd, &mut r) == 0 || GetClientRect(hwnd, &mut before) == 0 {
+                return Ok(());
+            }
+            SetWindowPos(hwnd, std::ptr::null_mut(), x, r.top, width, r.bottom - r.top, SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+            if GetClientRect(hwnd, &mut after) == 0 || after.right <= before.right {
+                return Ok(());
+            }
+            // Sans exclure le cadre de WebView2 (agrandi tout de suite, mais vide jusqu'au redessin de la page).
+            let dc = GetDCEx(hwnd, std::ptr::null_mut(), DCX_CACHE | DCX_CLIPSIBLINGS);
+            if !dc.is_null() {
+                let mut top = 0;
+                for (bottom, rgb) in bands {
+                    // Windows range les couleurs en 0xBBGGRR.
+                    let brush = CreateSolidBrush(((rgb & 0xff) << 16) | (rgb & 0xff00) | ((rgb >> 16) & 0xff));
+                    FillRect(dc, &RECT { left: before.right, top, right: after.right, bottom: bottom.min(after.bottom) }, brush);
+                    DeleteObject(brush);
+                    top = bottom;
+                }
+                ReleaseDC(hwnd, dc);
+                // Plus repeinte ensuite de la couleur unie du fond de la fenêtre.
+                ValidateRect(hwnd, &RECT { left: before.right, top: 0, right: after.right, bottom: after.bottom });
             }
         }
     }
     #[cfg(not(windows))]
-    let _ = (window, x, width);
+    let _ = (window, x, width, bands);
     Ok(())
 }
 
