@@ -274,8 +274,9 @@ export function ProgressBar({ video, keyframes, onScrub, timeOf, passing }: { vi
 
   return (
     <>
-      {/* Temps : écrit par `paint` seulement. */}
-      <span ref={textRef} className="shrink-0 font-mono text-xs text-zinc-300 tabular-nums" />
+      {/* Temps : écrit par `paint` seulement ; jamais coupé aux espaces, même dans le calcul de la largeur minimale de
+          la barre (VIEW-78, 78.4 : la barre s'en croyait 50 px plus étroite, le bouton plein écran en sortait). */}
+      <span ref={textRef} className="shrink-0 font-mono text-xs whitespace-nowrap text-zinc-300 tabular-nums" />
       <div
         data-zone="visionneuse.lecteur.progression"
         // Jamais plus étroite que 128 px, un peu plus que le volume (96 px) : VIEW-78, 78.1.

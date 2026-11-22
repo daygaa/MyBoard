@@ -3,6 +3,13 @@
 Format : une entrée par tâche livrée, la plus récente en haut. Les IDs renvoient à `docs/SPEC.md`.
 La colonne « Backup » renvoie au dossier `Backups/vX` correspondant.
 
+## Lot R9, 7e tour : barre de lecture de la visionneuse seule étroite (22/11/2026) — Backup v158
+
+SPEC : VIEW-70, VIEW-77 `[x]` ; VIEW-78 `[~]`.
+
+- Visionneuse seule étroite : le bouton plein écran ne sort plus de la barre de lecture ; largeur minimale de la fenêtre
+  suffisante pour une vidéo de plus de 10 h.
+
 ## Lot R9, 6e tour : vitesse d'un GIF, visionneuse seule étroite (22/11/2026) — Backup v157
 
 SPEC : VIEW-66, VIEW-67, VIEW-73, VIEW-75, VIEW-76 `[x]` ; VIEW-77, VIEW-78 `[~]`.
