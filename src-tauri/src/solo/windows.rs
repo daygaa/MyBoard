@@ -146,9 +146,12 @@ fn build_solo(app: &AppHandle, label: &str, file: &Path, when: When) -> tauri::R
     // Image : 480 px. Vidéo : la page règle la largeur minimale sur sa barre de lecture (VIEW-78, VideoControls.tsx).
     config.min_width = Some(480.0);
     config.min_height = Some(360.0);
-    // Fond de la visionneuse (`--viewer-bg`, celui de la barre de titre aussi), au lieu de celui de la fenêtre
-    // principale : une partie pas encore redessinée par WebView2 se voit moins (VIEW-78, 78.8).
-    config.background_color = Some(tauri::utils::config::Color(0x0d, 0x0e, 0x12, 0xff));
+    // Fond de la visionneuse (`--viewer-bg`, celui de la barre de titre aussi) pour la fenêtre, au lieu de celui de la
+    // fenêtre principale ; transparent pour WebView2 (transparence 0) : une partie pas encore redessinée laisse voir
+    // la fenêtre dessous, peinte aux couleurs de la page par `solo_grow` (VIEW-78, 78.8 : retour du 22/11 sur la v161,
+    // le fond uni de WebView2 recouvrait cette peinture dès l'image suivante). La page elle-même reste opaque (fond du
+    // `body`).
+    config.background_color = Some(tauri::utils::config::Color(0x0d, 0x0e, 0x12, 0));
     config.center = true;
     config.create = true;
     // Aspect de la précédente visionneuse seule (retour 61.4) : créée directement à sa place, puis posée au pixel près.

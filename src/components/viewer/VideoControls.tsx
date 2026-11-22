@@ -71,22 +71,68 @@ function soloBands(factor: number): [number, number][] {
   add(window.innerHeight, getComputedStyle(document.body).backgroundColor);
   return bands;
 }
-function useSoloMinWidth(bar: RefObject<HTMLDivElement | null>, chars: number) {
+
+/** Attend `n` images dessinées par la page. */
+const frames = (n: number) =>
+  new Promise<void>((done) => {
+    const step = (k: number) => (k ? requestAnimationFrame(() => step(k - 1)) : done());
+    step(n);
+  });
+
+/** Élargit la visionneuse seule sans montrer l'ancienne page décalée (VIEW-78, 78.8, retour du 22/11 sur la v161 : la
+ *  vidéo apparaissait d'abord dans l'ancienne partie, puis les deux parties se fusionnaient). WebView2 met quelques
+ *  images à redessiner la page à la nouvelle largeur : d'ici là, ce qui changerait de place (média, barre de lecture,
+ *  boutons de la fenêtre et de la barre du bas) est caché (`data-solo-growing`, index.css), et la partie ajoutée est
+ *  peinte aux couleurs de la page (`soloBands`, commande `solo_grow`). */
+async function growInPlace(x: number, width: number, factor: number) {
+  const root = document.documentElement;
+  root.dataset.soloGrowing = "";
+  try {
+    // Page sans ces éléments déjà à l'écran avant d'élargir : 4 images (avec 2, l'écran montrait parfois encore une image
+    // d'avant, boutons compris : retour de `ui-tester` du 23/11).
+    await frames(4);
+    const before = window.innerWidth;
+    await api.soloGrow(x, width, soloBands(factor));
+    // Page passée à la nouvelle largeur (au plus 0,3 s), puis redessinée.
+    await new Promise<void>((done) => {
+      if (window.innerWidth !== before) return done();
+      const end = () => {
+        window.removeEventListener("resize", end);
+        clearTimeout(timer);
+        done();
+      };
+      const timer = setTimeout(end, 300);
+      window.addEventListener("resize", end);
+    });
+    await frames(2);
+  } finally {
+    delete root.dataset.soloGrowing;
+  }
+}
+/** `onReady` : largeur réglée, le média peut se montrer (78.8 : caché jusque-là, voir VideoStage.tsx). */
+function useSoloMinWidth(bar: RefObject<HTMLDivElement | null>, chars: number, onReady: () => void) {
   useEffect(() => {
     const el = bar.current;
     const win = getCurrentWindow();
     if (!el || !chars || !win.label.startsWith("seule-")) return;
     let cancelled = false;
     void (async () => {
-      // Police des chiffres chargée d'abord (mesurée avec la police de secours, plus étroite : 10 px de marge en moins).
-      await document.fonts.ready;
       const progress = el.querySelector<HTMLElement>('[data-zone="visionneuse.lecteur.progression"]');
       const time = progress?.previousElementSibling;
-      if (cancelled || !progress || !(time instanceof HTMLElement) || !time.textContent) return;
+      if (!progress || !(time instanceof HTMLElement) || !time.textContent) return;
+      // Police des chiffres chargée d'abord (mesurée avec la police de secours, plus étroite : 10 px de marge en moins).
+      // Demandée explicitement : barre encore cachée, l'état des polices disait « chargé » avant qu'elle soit demandée
+      // (retour de `ui-tester` du 23/11 : 10,4 px de marge au lieu de 15).
+      const s = getComputedStyle(time);
+      await document.fonts.load(`${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`, time.textContent).catch(() => []);
+      await document.fonts.ready;
+      if (cancelled) return;
       const width = (e: Element) => e.getBoundingClientRect().width;
       // Seule la barre d'avancement change de largeur : la barre au plus étroit, avec le temps le plus long.
       const longest = (width(time) / time.textContent.length) * (2 * chars + 3);
       const min = Math.ceil(width(el) - width(progress) + PROGRESS_MIN_PX - width(time) + longest + 2 * SOLO_EDGE);
+      // Déjà assez large (le cas habituel) : média montré tout de suite, sans attendre les réponses de Windows.
+      if (window.innerWidth >= min + 1) onReady();
       const factor = await win.scaleFactor();
       const inner = await win.innerSize();
       const outer = await win.outerSize();
@@ -98,16 +144,20 @@ function useSoloMinWidth(bar: RefObject<HTMLDivElement | null>, chars: number) {
         let x = pos.x - Math.round(growth / 2);
         if (screen) x = Math.max(screen.position.x, Math.min(x, screen.position.x + screen.size.width - outer.width - growth));
         // Place et largeur d'un coup (deux appels : la fenêtre se déplaçait, puis un « prolongement » apparaissait).
-        await api.soloGrow(x, outer.width + growth, soloBands(factor));
+        if (!cancelled) await growInPlace(x, outer.width + growth, factor);
       }
+      onReady();
       // Le minimum de Windows vaut pour le cadre, bords invisibles compris (2 × 8 px mesurés) : ajoutés.
       await win.setMinSize(new LogicalSize(min + (outer.width - inner.width) / factor, SOLO_MIN.h));
-    })().catch(() => {});
+    })()
+      .catch(() => {})
+      // Jamais caché pour de bon, même après une erreur.
+      .finally(onReady);
     return () => {
       cancelled = true;
       void win.setMinSize(new LogicalSize(SOLO_MIN.w, SOLO_MIN.h)).catch(() => {});
     };
-  }, [bar, chars]);
+  }, [bar, chars, onReady]);
 }
 
 /** Libellé de vitesse le plus long (« 0,75× ») : sa largeur sert pour toutes les vitesses. */
@@ -173,7 +223,10 @@ export const BAR_HEIGHT = 44;
 
 /** `keyframes` : temps des images clés de la vidéo (glissement du curseur, VIEW-55) ; vide pour un GIF. `timeOf`,
  *  `passing` : instant montré et passage abîmé en cours (VIEW-67, ProgressBar.tsx). */
-export function VideoControls({ videoRef, subs, gif, keyframes, timeOf, passing }: { videoRef: RefObject<HTMLVideoElement | null>; subs: Subtitles; gif?: GifControls; keyframes: number[]; timeOf: () => number; passing: boolean }) {
+const NOOP = () => {};
+
+/** Visionneuse seule : `soloWait` : barre cachée jusqu'à ce que la largeur soit réglée (`onSoloReady`, fonction stable). */
+export function VideoControls({ videoRef, subs, gif, keyframes, timeOf, passing, soloWait = false, onSoloReady = NOOP }: { videoRef: RefObject<HTMLVideoElement | null>; subs: Subtitles; gif?: GifControls; keyframes: number[]; timeOf: () => number; passing: boolean; soloWait?: boolean; onSoloReady?: () => void }) {
   const { bottomInset, idle, lift } = useContext(ViewerChrome);
   useVideoEvents(videoRef);
   /** Vidéo mise en pause le temps d'un clic ou d'un glisser dans la barre (VIEW-72) : le bouton garde « Pause ». */
@@ -188,7 +241,7 @@ export function VideoControls({ videoRef, subs, gif, keyframes, timeOf, passing 
   // Pas encore de durée (GIF dont la vidéo n'a pas pris le relais : barre déjà affichée, « 0:00 / 0:00 ») : comme une
   // vidéo dès l'affichage (VIEW-78, retour du 22/11 : la fenêtre descendait à 480 px et coupait la barre).
   else if (shown && !chars.current) chars.current = clock(0).length;
-  useSoloMinWidth(barRef, chars.current);
+  useSoloMinWidth(barRef, chars.current, onSoloReady);
   const player = usePlayer();
   const { volume, muted, setVolume, toggleSound } = player;
   const loop = gif ? gif.loop : player.loop;
@@ -210,6 +263,8 @@ export function VideoControls({ videoRef, subs, gif, keyframes, timeOf, passing 
         idleClass(idle),
         // GIF pas encore pris en charge par la vidéo : barre grisée.
         gif && !gif.ready && "pointer-events-none opacity-50",
+        // Mesurée mais pas montrée avant que la largeur de la visionneuse seule soit réglée (78.8).
+        soloWait && "invisible",
       )}
       // Glisse avec la barre du bas dépliée (VIEW-39), au même rythme qu'elle.
       style={{ bottom: bottomInset + FLOAT_GAP, transform: `translateY(${-lift}px)`, transition: "opacity 300ms ease, transform 200ms ease-out" }}

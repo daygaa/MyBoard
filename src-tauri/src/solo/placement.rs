@@ -204,46 +204,109 @@ fn read(window: &WebviewWindow, previous: Option<Placement>) -> Option<Placement
 /// sombre unie, sans barre de titre ni barre du bas : on voyait deux « morceaux » se fusionner. Elle est maintenant
 /// peinte aussitôt aux couleurs de la page, sur la fenêtre elle-même, sous la page (le cadre de WebView2 ne se peint
 /// pas lui-même).
+///
+/// Retour du 23/11 (`ui-tester`, v162) : une image noire ou « transparente » dans la partie ajoutée avant cette
+/// peinture (Windows affichait la nouvelle taille pendant que WebView2 s'y adaptait) : la partie ajoutée est peinte
+/// dès que Windows a changé la taille (`WM_WINDOWPOSCHANGED`, avant WebView2), puis encore une fois après.
 #[tauri::command]
 pub fn solo_grow(window: WebviewWindow, x: i32, width: i32, bands: Vec<(i32, u32)>) -> Result<(), String> {
     #[cfg(windows)]
     {
         use windows_sys::Win32::Foundation::RECT;
-        use windows_sys::Win32::Graphics::Gdi::{CreateSolidBrush, DCX_CACHE, DCX_CLIPSIBLINGS, DeleteObject, FillRect, GetDCEx, ReleaseDC, ValidateRect};
+        use windows_sys::Win32::UI::Shell::SetWindowSubclass;
         use windows_sys::Win32::UI::WindowsAndMessaging::{GetClientRect, GetWindowRect, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER, SetWindowPos};
 
         let hwnd = window.hwnd().map_err(|e| e.to_string())?.0;
-        // SAFETY : fenêtre vivante ; lecture de sa place, changement de place et de taille, puis peinture de sa partie
-        // ajoutée (contexte de dessin rendu aussitôt, pinceaux détruits).
+        // SAFETY : fenêtre vivante, de ce fil (commande sans `async` : fil principal) ; lecture de sa place, écoute de ses
+        // messages, changement de place et de taille, puis peinture de sa partie ajoutée.
         unsafe {
-            let (mut r, mut before, mut after): (RECT, RECT, RECT) = (std::mem::zeroed(), std::mem::zeroed(), std::mem::zeroed());
+            let (mut r, mut before): (RECT, RECT) = (std::mem::zeroed(), std::mem::zeroed());
             if GetWindowRect(hwnd, &mut r) == 0 || GetClientRect(hwnd, &mut before) == 0 {
                 return Ok(());
             }
-            SetWindowPos(hwnd, std::ptr::null_mut(), x, r.top, width, r.bottom - r.top, SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
-            if GetClientRect(hwnd, &mut after) == 0 || after.right <= before.right {
-                return Ok(());
+            if let Ok(mut g) = GROWING.lock() {
+                *g = Some((hwnd as usize, before.right, bands));
             }
-            // Sans exclure le cadre de WebView2 (agrandi tout de suite, mais vide jusqu'au redessin de la page).
-            let dc = GetDCEx(hwnd, std::ptr::null_mut(), DCX_CACHE | DCX_CLIPSIBLINGS);
-            if !dc.is_null() {
-                let mut top = 0;
-                for (bottom, rgb) in bands {
-                    // Windows range les couleurs en 0xBBGGRR.
-                    let brush = CreateSolidBrush(((rgb & 0xff) << 16) | (rgb & 0xff00) | ((rgb >> 16) & 0xff));
-                    FillRect(dc, &RECT { left: before.right, top, right: after.right, bottom: bottom.min(after.bottom) }, brush);
-                    DeleteObject(brush);
-                    top = bottom;
-                }
-                ReleaseDC(hwnd, dc);
-                // Plus repeinte ensuite de la couleur unie du fond de la fenêtre.
-                ValidateRect(hwnd, &RECT { left: before.right, top: 0, right: after.right, bottom: after.bottom });
+            SetWindowSubclass(hwnd, Some(grow_proc), GROW_SUBCLASS, 0);
+            SetWindowPos(hwnd, std::ptr::null_mut(), x, r.top, width, r.bottom - r.top, SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+            let pending = GROWING.lock().ok().and_then(|mut g| g.take());
+            if let Some((_, left, bands)) = pending {
+                paint_bands(hwnd, left, &bands);
             }
         }
     }
     #[cfg(not(windows))]
     let _ = (window, x, width, bands);
     Ok(())
+}
+
+/// Élargissement en cours : fenêtre, ancienne largeur de sa zone utile, bandes de couleur (`solo_grow`).
+#[cfg(windows)]
+type Growing = Option<(usize, i32, Vec<(i32, u32)>)>;
+#[cfg(windows)]
+static GROWING: std::sync::Mutex<Growing> = std::sync::Mutex::new(None);
+#[cfg(windows)]
+const GROW_SUBCLASS: usize = 0x4D59_4752;
+
+/// Peint la partie de la zone utile à droite de `left` avec les bandes, sur la fenêtre elle-même, sans exclure le cadre
+/// de WebView2 (agrandi tout de suite, mais vide jusqu'au redessin de la page), puis la marque comme dessinée (plus
+/// repeinte de la couleur unie du fond de la fenêtre).
+///
+/// # Safety
+/// `hwnd` : fenêtre vivante.
+#[cfg(windows)]
+unsafe fn paint_bands(hwnd: windows_sys::Win32::Foundation::HWND, left: i32, bands: &[(i32, u32)]) {
+    use windows_sys::Win32::Foundation::RECT;
+    use windows_sys::Win32::Graphics::Gdi::{CreateSolidBrush, DCX_CACHE, DCX_CLIPSIBLINGS, DeleteObject, FillRect, GetDCEx, ReleaseDC, ValidateRect};
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect;
+
+    // SAFETY : fenêtre vivante ; contexte de dessin rendu aussitôt, pinceaux détruits.
+    unsafe {
+        let mut after: RECT = std::mem::zeroed();
+        if GetClientRect(hwnd, &mut after) == 0 || after.right <= left {
+            return;
+        }
+        let dc = GetDCEx(hwnd, std::ptr::null_mut(), DCX_CACHE | DCX_CLIPSIBLINGS);
+        if dc.is_null() {
+            return;
+        }
+        let mut top = 0;
+        for &(bottom, rgb) in bands {
+            // Windows range les couleurs en 0xBBGGRR.
+            let brush = CreateSolidBrush(((rgb & 0xff) << 16) | (rgb & 0xff00) | ((rgb >> 16) & 0xff));
+            FillRect(dc, &RECT { left, top, right: after.right, bottom: bottom.min(after.bottom) }, brush);
+            DeleteObject(brush);
+            top = bottom;
+        }
+        ReleaseDC(hwnd, dc);
+        ValidateRect(hwnd, &RECT { left, top: 0, right: after.right, bottom: after.bottom });
+    }
+}
+
+/// Écoute de la visionneuse seule pendant `solo_grow` : partie ajoutée peinte dès le changement de taille, avant que
+/// WebView2 s'y adapte.
+#[cfg(windows)]
+unsafe extern "system" fn grow_proc(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    msg: u32,
+    wparam: windows_sys::Win32::Foundation::WPARAM,
+    lparam: windows_sys::Win32::Foundation::LPARAM,
+    _id: usize,
+    _data: usize,
+) -> windows_sys::Win32::Foundation::LRESULT {
+    use windows_sys::Win32::UI::Shell::DefSubclassProc;
+    use windows_sys::Win32::UI::WindowsAndMessaging::WM_WINDOWPOSCHANGED;
+
+    if msg == WM_WINDOWPOSCHANGED
+        && let Ok(g) = GROWING.lock()
+        && let Some((h, left, bands)) = g.as_ref()
+        && *h == hwnd as usize
+    {
+        // SAFETY : fenêtre vivante (elle reçoit ce message).
+        unsafe { paint_bands(hwnd, *left, bands) };
+    }
+    // SAFETY : suite normale du message.
+    unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
 }
 
 #[cfg(windows)]
@@ -253,10 +316,16 @@ fn apply(window: &WebviewWindow, p: Placement) {
         SW_SHOWMAXIMIZED, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER, SetWindowPlacement, SetWindowPos, WINDOWPLACEMENT,
     };
 
+    use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromRect};
+
     let Ok(hwnd) = window.hwnd() else { return };
-    // Ni agrandie ni réduite : sa place réelle (calée par Windows comprise, retour 61.4).
+    // Ni agrandie ni réduite : sa place réelle (calée par Windows comprise, retour 61.4), si elle touche encore un écran
+    // branché. Sinon (écran débranché depuis, VIEW-81, constaté par `ui-tester` le 23/11 : fenêtre rouverte invisible,
+    // hors de l'écran) : place « normale » posée par `SetWindowPlacement`, que Windows ramène sur un écran.
     if !p.maximized
         && let Some([left, top, right, bottom]) = p.screen
+        // SAFETY : simple lecture, rectangle complet.
+        && !unsafe { MonitorFromRect(&RECT { left, top, right, bottom }, MONITOR_DEFAULTTONULL) }.is_null()
     {
         // SAFETY : fenêtre vivante ; simple changement de place et de taille.
         unsafe {

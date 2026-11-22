@@ -18,7 +18,7 @@ import { useBackForward } from "@/hooks/useBackForward";
 import { EVENTS, api } from "@/lib/api";
 import { openContextMenu, openMenuAt, type MenuEntry } from "@/lib/contextMenu";
 import { goBack, goForward } from "@/lib/escape";
-import { cn } from "@/lib/utils";
+import { cn, titleIfCut } from "@/lib/utils";
 import { useViewer } from "@/stores/viewer";
 
 /** Fenêtre agrandie ? (icône du bouton du milieu) */
@@ -178,7 +178,8 @@ export function TitleBar({ solo }: { solo?: string } = {}) {
           </ArrowButton>
         </div>
       ) : (
-        <span data-zone="barre-titre.fichier" className="min-w-0 truncate pl-1 text-xs text-zinc-400">
+        // Nom coupé par « … » : bulle de Windows avec le nom complet au survol (VIEW-80).
+        <span data-zone="barre-titre.fichier" onMouseEnter={(e) => titleIfCut(e.currentTarget)} className="min-w-0 truncate pl-1 text-xs text-zinc-400">
           {solo}
         </span>
       )}

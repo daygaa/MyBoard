@@ -287,6 +287,18 @@
   }
 }
 
+/* Visionneuse seule en train de s'élargir pour une vidéo (VIEW-78, 78.8, VideoControls.tsx `growInPlace`) : ce qui
+   changerait de place est caché le temps que WebView2 redessine la page à la nouvelle largeur (~3 images). Média à
+   0,01 et pas 0 (VIEW-70 : sa couche resterait dessinée). */
+html[data-solo-growing] [data-zone="visionneuse.video"] {
+  opacity: 0.01 !important;
+}
+html[data-solo-growing] [data-zone="visionneuse.lecteur"],
+html[data-solo-growing] [data-zone="barre-titre.fenetre"],
+html[data-solo-growing] [data-zone="visionneuse.actions"] {
+  visibility: hidden !important;
+}
+
 /* Rectangle de sélection en cours (SEL-06) : aucun texte ne se sélectionne en même temps. */
 html.rectangle-selection,
 html.rectangle-selection * {

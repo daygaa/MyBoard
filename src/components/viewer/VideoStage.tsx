@@ -19,11 +19,11 @@
 // Défilement rapide (rafale, burst.ts, retour AUT.7.5) : seulement la miniature (ni lecture, ni son, ni ffprobe, ni
 // conversion du GIF) ; à l'arrêt, tout démarre et la miniature reste jusqu'à la 1re image (ou au GIF).
 
-import { useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { api, directUrl, mediaUrl, THUMB, turnsOf, type MediaItem } from "@/lib/api";
-import { myboardDefault } from "@/components/solo/solo";
+import { myboardDefault, SOLO_WINDOW } from "@/components/solo/solo";
 import { openContextMenuAsync } from "@/lib/contextMenu";
 import { hasModalLayer, useEscape } from "@/lib/escape";
 import { SEEK_STEP_S, videoActionFor, type VideoAction } from "@/lib/shortcuts";
@@ -106,6 +106,16 @@ export function VideoStage({ item, onClose, fallback }: { item: MediaItem; onClo
   // Rafale : rien n'est lu ; arrivé pendant une rafale : miniature jusqu'à la 1re image de la vidéo (ou au GIF).
   const light = useBurstLight();
   const [fromBurst] = useState(light);
+  // Visionneuse seule (VIEW-78, 78.8) : média et barre cachés jusqu'à ce que sa largeur soit réglée pour cette vidéo
+  // (une fenêtre trop étroite est d'abord élargie : la vidéo n'apparaît plus dans l'ancienne partie avant la fusion).
+  // Pas pour un média arrivé pendant une rafale (sa miniature resterait cachée) ; au plus 1 s.
+  const [soloWait, setSoloWait] = useState(SOLO_WINDOW && !light);
+  const soloReady = useCallback(() => setSoloWait(false), []);
+  useEffect(() => {
+    if (!soloWait) return;
+    const timer = setTimeout(soloReady, 1000);
+    return () => clearTimeout(timer);
+  }, [soloWait, soloReady]);
   const [painted, setPainted] = useState(false);
   const [gifShown, setGifShown] = useState(false);
   const previewReady = usePreviewReady(item.id, 640);
@@ -212,6 +222,8 @@ export function VideoStage({ item, onClose, fallback }: { item: MediaItem; onClo
         {...handlers}
         // Curseur normal sur le fond ; main ou pointeur seulement sur la vidéo (VIEW-31).
         className="absolute inset-0 touch-none select-none"
+        // Opacité 0,01 et pas 0 : la vidéo est déjà dessinée par la fenêtre (même raison qu'au relais d'un GIF, VIEW-70).
+        style={soloWait ? { opacity: 0.01 } : undefined}
       >
         {isGif && !gif.released && !light && (
           <img
@@ -304,7 +316,7 @@ export function VideoStage({ item, onClose, fallback }: { item: MediaItem; onClo
         {zoomed && <ZoomBadge scale={view.scale} />}
         <PlayerBadge text={badge.text} />
       </div>
-      <VideoControls videoRef={videoRef} subs={subs} gif={gifControls} keyframes={keyframes ?? NO_KEYFRAMES} timeOf={timeOf} passing={damage.frozen} />
+      <VideoControls videoRef={videoRef} subs={subs} gif={gifControls} keyframes={keyframes ?? NO_KEYFRAMES} timeOf={timeOf} passing={damage.frozen} soloWait={soloWait} onSoloReady={soloReady} />
     </>
   );
 }

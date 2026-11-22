@@ -24,7 +24,7 @@ import { openContextMenu, openMenuAt } from "@/lib/contextMenu";
 import { hasModalLayer } from "@/lib/escape";
 import { formatBytes, formatDuration } from "@/lib/format";
 import { viewerActionFor, withShortcut, type ViewerAction } from "@/lib/shortcuts";
-import { cn } from "@/lib/utils";
+import { cn, titleIfCut } from "@/lib/utils";
 import { setFavorite, useIsFavorite } from "@/stores/favorites";
 import { useViewer } from "@/stores/viewer";
 import { copyFile, deleteLoose, openFile, revealFile } from "./mediaActions";
@@ -241,7 +241,10 @@ export function InfoBar({ item, children }: { item: MediaItem; children: ReactNo
           >
             {item.fileName}
           </p>
-          <p className="truncate text-xs text-muted-foreground">{meta.join(" · ")}</p>
+          {/* Coupées par « … » : bulle de Windows avec tout le texte au survol (VIEW-80). */}
+          <p onMouseEnter={(e) => titleIfCut(e.currentTarget)} className="truncate text-xs text-muted-foreground">
+            {meta.join(" · ")}
+          </p>
         </div>
 
         {!solo && <TagAdder mediaId={item.id} kind={item.kind} />}

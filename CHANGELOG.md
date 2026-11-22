@@ -3,6 +3,16 @@
 Format : une entrée par tâche livrée, la plus récente en haut. Les IDs renvoient à `docs/SPEC.md`.
 La colonne « Backup » renvoie au dossier `Backups/vX` correspondant.
 
+## Lot R9, 11e tour : élargissement de la visionneuse seule, bulles, place hors de l'écran (23/11/2026) — Backup v162
+
+SPEC : VIEW-78 `[~]`, VIEW-79 `[x]`, VIEW-80 `[~]`, VIEW-81 `[~]`.
+
+- Visionneuse seule : quand la fenêtre s'élargit pour une vidéo, la partie ajoutée garde les couleurs de la page
+  jusqu'au bout, et la vidéo, la barre de lecture et les boutons apparaissent directement à leur place.
+- Bulle de Windows avec le texte complet au survol des informations coupées par « … » (barre du bas, nom dans la barre
+  de titre de la visionneuse seule).
+- Une visionneuse seule dont l'écran a été débranché s'ouvre maintenant sur un écran branché (elle restait invisible).
+
 ## Lot R9, 10e tour : élargissement de la visionneuse seule, processeur des GIF (22/11/2026) — Backup v161
 
 SPEC : VIEW-78 `[~]`, VIEW-79 `[~]`.
