@@ -3,6 +3,13 @@
 Format : une entrée par tâche livrée, la plus récente en haut. Les IDs renvoient à `docs/SPEC.md`.
 La colonne « Backup » renvoie au dossier `Backups/vX` correspondant.
 
+## Lot R9, 8e tour : largeur minimale de la visionneuse seule (22/11/2026) — Backup v159
+
+SPEC : VIEW-78 `[~]` (78.4 `[x]`).
+
+- Visionneuse seule : la largeur minimale suit la barre de lecture de la vidéo affichée (15 px de marge de chaque côté) ;
+  une fenêtre trop étroite s'élargit des deux côtés sans sortir de l'écran ; 480 px pour une image.
+
 ## Lot R9, 7e tour : barre de lecture de la visionneuse seule étroite (22/11/2026) — Backup v158
 
 SPEC : VIEW-70, VIEW-77 `[x]` ; VIEW-78 `[~]`.

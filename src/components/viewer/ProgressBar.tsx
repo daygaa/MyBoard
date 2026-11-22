@@ -48,6 +48,9 @@ function slowGuess(video: HTMLVideoElement, keyframes: number[]): boolean {
   return (keyframes[keyframes.length - 1] - keyframes[0]) / (keyframes.length - 1) >= 1.5;
 }
 
+/** Largeur minimale de la barre d'avancement (classe `min-w-32`, VIEW-78). */
+export const PROGRESS_MIN_PX = 128;
+
 /** Temps en secondes → « 1:05 » (0 s compris). */
 export function clock(seconds: number): string {
   return Number.isFinite(seconds) && seconds > 0 ? formatDuration(seconds * 1000) : "0:00";

@@ -6,7 +6,8 @@
 // tout à droite (VIEW-18).
 // GIF (VIEW-54) : mêmes commandes, son grisé, boucle à part.
 
-import { useContext, useEffect, useReducer, useState, type RefObject } from "react";
+import { useContext, useEffect, useReducer, useRef, useState, type RefObject } from "react";
+import { currentMonitor, getCurrentWindow, LogicalSize, PhysicalPosition } from "@tauri-apps/api/window";
 import { Captions, Pause, Play, Repeat, Volume1, Volume2, VolumeX } from "lucide-react";
 
 import { VIDEO_SHORTCUTS } from "@/lib/shortcuts";
@@ -14,7 +15,7 @@ import { cn } from "@/lib/utils";
 import { isSilent, SPEEDS, speedLabel, usePlayer } from "@/stores/player";
 import { BarMenu } from "./BarMenu";
 import { FullscreenButton } from "./FullscreenButton";
-import { ProgressBar } from "./ProgressBar";
+import { clock, PROGRESS_MIN_PX, ProgressBar } from "./ProgressBar";
 import type { Subtitles } from "./Subtitles";
 import { idleClass, ViewerChrome } from "./viewerChrome";
 import { VolumeSlider } from "./VolumeSlider";
@@ -33,6 +34,45 @@ function useVideoEvents(ref: RefObject<HTMLVideoElement | null>) {
       for (const name of events) video.removeEventListener(name, refresh);
     };
   }, [ref]);
+}
+
+/** Visionneuse seule (VIEW-78, retour du 22/11 sur la v158) : largeur minimale de la fenêtre = barre de lecture la plus
+ *  étroite possible pour CETTE vidéo (temps au plus long : « durée / durée », police à chasse fixe) + SOLO_EDGE px de
+ *  chaque côté. Avant : 664 px fixes, réglés pour « 99:59:59 » : ~30 px de vide de chaque côté pour une vidéo courte.
+ *  Image : 480 px (solo/windows.rs). Fenêtre plus étroite que le nouveau minimum : élargie. */
+const SOLO_EDGE = 15;
+const SOLO_MIN = { w: 480, h: 360 };
+function useSoloMinWidth(bar: RefObject<HTMLDivElement | null>, chars: number) {
+  useEffect(() => {
+    const el = bar.current;
+    const win = getCurrentWindow();
+    if (!el || !chars || !win.label.startsWith("seule-")) return;
+    const progress = el.querySelector<HTMLElement>('[data-zone="visionneuse.lecteur.progression"]');
+    const time = progress?.previousElementSibling;
+    if (!progress || !(time instanceof HTMLElement) || !time.textContent) return;
+    const width = (e: Element) => e.getBoundingClientRect().width;
+    // Seule la barre d'avancement change de largeur : la barre au plus étroit, avec le temps le plus long.
+    const longest = (width(time) / time.textContent.length) * (2 * chars + 3);
+    const min = Math.ceil(width(el) - width(progress) + PROGRESS_MIN_PX - width(time) + longest + 2 * SOLO_EDGE);
+    void (async () => {
+      const factor = await win.scaleFactor();
+      const inner = await win.innerSize();
+      const outer = await win.outerSize();
+      // Trop étroite : élargie des deux côtés, sans sortir de l'écran (elle grandissait vers la droite, hors de l'écran).
+      const growth = Math.ceil(min * factor) - inner.width;
+      if (growth > 0) {
+        const pos = await win.outerPosition();
+        const screen = await currentMonitor();
+        let x = pos.x - Math.round(growth / 2);
+        if (screen) x = Math.max(screen.position.x, Math.min(x, screen.position.x + screen.size.width - outer.width - growth));
+        await win.setPosition(new PhysicalPosition(x, pos.y));
+        await win.setSize(new LogicalSize(min, inner.height / factor));
+      }
+      // Le minimum de Windows vaut pour le cadre, bords invisibles compris (2 × 8 px mesurés) : ajoutés.
+      await win.setMinSize(new LogicalSize(min + (outer.width - inner.width) / factor, SOLO_MIN.h));
+    })().catch(() => {});
+    return () => void win.setMinSize(new LogicalSize(SOLO_MIN.w, SOLO_MIN.h)).catch(() => {});
+  }, [bar, chars]);
 }
 
 /** Libellé de vitesse le plus long (« 0,75× ») : sa largeur sert pour toutes les vitesses. */
@@ -103,6 +143,12 @@ export function VideoControls({ videoRef, subs, gif, keyframes, timeOf, passing 
   useVideoEvents(videoRef);
   /** Vidéo mise en pause le temps d'un clic ou d'un glisser dans la barre (VIEW-72) : le bouton garde « Pause ». */
   const [scrubbing, setScrubbing] = useState(false);
+  const barRef = useRef<HTMLDivElement>(null);
+  /** Caractères de la durée (« 1:02:03 » : 7), la dernière connue (rechargement d'un passage abîmé : plus de durée). */
+  const chars = useRef(0);
+  const duration = videoRef.current?.duration ?? 0;
+  if (Number.isFinite(duration) && duration > 0) chars.current = clock(duration).length;
+  useSoloMinWidth(barRef, chars.current);
   const player = usePlayer();
   const { volume, muted, setVolume, toggleSound } = player;
   const loop = gif ? gif.loop : player.loop;
@@ -116,6 +162,7 @@ export function VideoControls({ videoRef, subs, gif, keyframes, timeOf, passing 
 
   return (
     <div
+      ref={barRef}
       data-zone="visionneuse.lecteur"
       className={cn(
         // Jamais plus étroite que son contenu (VIEW-78 : barre d'avancement de 128 px au moins).
