@@ -3,6 +3,12 @@
 Format : une entrée par tâche livrée, la plus récente en haut. Les IDs renvoient à `docs/SPEC.md`.
 La colonne « Backup » renvoie au dossier `Backups/vX` correspondant.
 
+## Lot R9, 12e tour : bulles des textes coupés (23/11/2026) — Backup v163
+
+SPEC : VIEW-78 `[x]`, VIEW-80 `[~]`, VIEW-81 `[x]`.
+
+- La bulle d'un texte coupé par « … » apparaît dès qu'il est coupé (avant : ~3 px de rétrécissement plus tard).
+
 ## Lot R9, 11e tour : élargissement de la visionneuse seule, bulles, place hors de l'écran (23/11/2026) — Backup v162
 
 SPEC : VIEW-78 `[~]`, VIEW-79 `[x]`, VIEW-80 `[~]`, VIEW-81 `[~]`.
