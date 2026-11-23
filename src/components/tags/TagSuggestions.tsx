@@ -20,17 +20,23 @@ import { HoverCard } from "@/components/ui/hover-card";
 import { useCategories } from "@/hooks/useCategories";
 import { api, type Synonym, type TagInfo } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
+import { splitRef } from "@/lib/tagRef";
 import { displayTag } from "@/lib/tags";
 import { cn, titleIfCut } from "@/lib/utils";
 
 /** Suggestions au plus, comme l'autocomplétion du cœur Rust (D-016). */
 const MAX_SUGGESTIONS = 10;
 
-/** Même ordre que l'autocomplétion : les tags qui commencent par le texte, puis ceux qui le contiennent. */
+/** Même ordre que l'autocomplétion : les tags qui commencent par le texte, puis ceux qui le contiennent ; « nom##N »
+ *  (TAGM-28) : tous les tags de ce nom, pour choisir. */
 function suggestionsIn(source: TagInfo[], text: string): TagInfo[] {
-  const starts = source.filter((t) => t.name.startsWith(text));
+  const ref = splitRef(text);
+  if (ref.marked) return source.filter((t) => t.name === ref.name).slice(0, MAX_SUGGESTIONS);
+  // Le nom exact d'abord (TAGM-28 : tous les tags d'un nom en double restent proposés).
+  const exact = source.filter((t) => t.name === text);
+  const starts = source.filter((t) => t.name !== text && t.name.startsWith(text));
   const contains = source.filter((t) => !t.name.startsWith(text) && t.name.includes(text));
-  return [...starts, ...contains].slice(0, MAX_SUGGESTIONS);
+  return [...exact, ...starts, ...contains].slice(0, MAX_SUGGESTIONS);
 }
 
 /** Suggestions pour `text` (déjà normalisé) : parmi tous les tags, ou dans `source` (champ « Retirer

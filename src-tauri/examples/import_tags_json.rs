@@ -110,7 +110,7 @@ fn main() -> anyhow::Result<()> {
         for (name, key) in tags_of(&json) {
             let category_id = key.and_then(|k| categories.get(&k).copied());
             // Synonymes et parents suivis comme dans l'application (TAGM-15, TAGM-16).
-            if let Some(target) = tagging::resolve_or_create(&tx, &tags::NewTag { name, category_id }, now)? {
+            if let Some(target) = tagging::resolve_or_create(&tx, &tags::NewTag { name, category_id, create: false }, now)? {
                 tagger.attach(&tx, media_id, target)?;
             }
         }

@@ -11,16 +11,19 @@
 // Ces tags sont ajoutés à TOUS les fichiers de l'import, y compris ceux déjà dans la
 // bibliothèque (D-016). En phase 2, la carte est placée sous l'encadré de dépôt.
 // Clic droit sur une pastille : « Copier le tag », « Retirer » (CTX-15).
+// Nom en double (TAGM-28) : écrit « nom##N » ; écrit seul (ou numéro qui n'existe pas), il reste dans le champ avec la
+// liste ouverte pour choisir, les autres mots deviennent des pastilles (Q107 A, Q108 A) ; MyBoard ne choisit jamais.
 
 import { useRef, useState } from "react";
 import { Plus, Tag, Trash2 } from "lucide-react";
 
 import { CreateTagDialog } from "@/components/tags/CreateTagDialog";
-import { TagInput } from "@/components/tags/TagInput";
+import { TagInput, type TagInputHandle } from "@/components/tags/TagInput";
 import { TagPill } from "@/components/tags/TagPill";
 import { useCategories } from "@/hooks/useCategories";
 import { api } from "@/lib/api";
 import { openContextMenu } from "@/lib/contextMenu";
+import { writtenAlias, writtenName } from "@/lib/tagRef";
 import { displayTag, normalizeTag } from "@/lib/tags";
 import { shownName, useImport } from "@/stores/import";
 
@@ -32,6 +35,7 @@ export function DefaultTagsEditor() {
   const busy = useImport((s) => s.snapshot?.phase === "importing");
   const { color } = useCategories();
   const [text, setText] = useState("");
+  const input = useRef<TagInputHandle | null>(null);
   /** Noms à créer, l'un après l'autre (le premier est dans la pop-in). */
   const [queue, setQueue] = useState<string[]>([]);
   /** Noms dont la création a été annulée : remis dans le champ à la fin de la file. */
@@ -47,8 +51,8 @@ export function DefaultTagsEditor() {
     for (const name of names) {
       if (tags.some((t) => t.name === name || shownName(t) === name)) continue;
       const found = await api.findTag(name);
-      // Nom fusionné : `found` est son principal ; le nom tapé part au cœur, le principal se montre.
-      if (found) addDefaultTag({ name, categoryId: found.categoryId, shown: found.name });
+      // Nom fusionné : `found` est son principal ; le nom tapé part au cœur, le principal se montre (forme écrite).
+      if (found) addDefaultTag({ name, categoryId: found.categoryId, shown: writtenName(found) });
       else unknown.push(name);
     }
     cancelled.current = [];
@@ -98,7 +102,11 @@ export function DefaultTagsEditor() {
           value={text}
           onChange={setText}
           onSubmit={(raw) => void submit(raw)}
-          taken={(tag) => (tags.some((t) => t.name === tag.name || shownName(t) === tag.name) ? "Ce tag est déjà dans les tags par défaut" : null)}
+          handle={input}
+          taken={(tag) => {
+            const names = [writtenName(tag), writtenAlias(tag) ?? writtenName(tag)];
+            return tags.some((t) => names.includes(t.name) || names.includes(shownName(t))) ? "Ce tag est déjà dans les tags par défaut" : null;
+          }}
           placeholder="ex. red_hair vacances demo…"
           className="h-[38px] min-w-60 flex-1"
         />
@@ -106,7 +114,7 @@ export function DefaultTagsEditor() {
           type="button"
           data-zone="import.tags-defaut.ajouter"
           disabled={!text.trim() || busy}
-          onClick={() => void submit(text)}
+          onClick={() => input.current?.submit()}
           className="flex h-[38px] items-center gap-1.5 rounded-lg border border-border px-3 text-sm text-[#d9a94e] transition hover:bg-[#d9a94e]/10 disabled:cursor-not-allowed disabled:text-muted-foreground/60 disabled:hover:bg-transparent"
         >
           <Plus className="h-4 w-4" />
@@ -142,7 +150,8 @@ export function DefaultTagsEditor() {
         name={queue[0] ?? null}
         onCancel={() => next(queue[0] ?? null)}
         onCreate={(categoryId, name) => {
-          addDefaultTag({ name, categoryId });
+          // Créé dans la catégorie choisie au départ de l'import, même si le nom existe ailleurs entre-temps (TAGM-28).
+          addDefaultTag({ name, categoryId, create: true });
           next(null);
         }}
         onRestored={(name) => {

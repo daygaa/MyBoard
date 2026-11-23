@@ -28,11 +28,13 @@ struct Name {
 }
 
 fn names_of(db: &Connection, group: i64) -> rusqlite::Result<Vec<Name>> {
-    db.prepare_cached(
-        "SELECT n.id, n.tag_id, t.name, n.merged,
+    // Noms écrits (« nom##N » pour un nom en double, TAGM-28) : les pop-ins les citent en couleur de leur catégorie.
+    db.prepare_cached(&format!(
+        "SELECT n.id, n.tag_id, {}, n.merged,
                 CASE WHEN n.merged THEN (SELECT COUNT(*) FROM tag_group_media m WHERE m.name_id = n.id) ELSE t.media_count END
-           FROM tag_group_names n JOIN tags t ON t.id = n.tag_id WHERE n.group_id = ?1 ORDER BY t.name",
-    )?
+           FROM tag_group_names n JOIN tags t ON t.id = n.tag_id WHERE n.group_id = ?1 ORDER BY t.name, t.dup",
+        crate::tag_ref::written_sql("t")
+    ))?
     .query_map([group], |r| Ok(Name { row: r.get(0)?, tag: r.get(1)?, name: r.get(2)?, merged: r.get(3)?, media: r.get(4)? }))?
     .collect()
 }
@@ -116,8 +118,10 @@ pub struct RuleName {
 fn rules_of(db: &Connection, ids: &[i64]) -> rusqlite::Result<Vec<(i64, String, String)>> {
     let marks = marks(ids.len());
     db.prepare_cached(&format!(
-        "SELECT r.id, c.name, p.name FROM tag_parents r JOIN tags c ON c.id = r.child_id JOIN tags p ON p.id = r.parent_id
-          WHERE r.child_id IN ({marks}) OR r.parent_id IN ({marks}) ORDER BY c.name, p.name"
+        "SELECT r.id, {}, {} FROM tag_parents r JOIN tags c ON c.id = r.child_id JOIN tags p ON p.id = r.parent_id
+          WHERE r.child_id IN ({marks}) OR r.parent_id IN ({marks}) ORDER BY c.name, p.name",
+        crate::tag_ref::written_sql("c"),
+        crate::tag_ref::written_sql("p")
     ))?
     .query_map(rusqlite::params_from_iter(ids.iter().chain(ids.iter())), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
     .collect()
@@ -166,7 +170,7 @@ pub struct LinkedFate {
 }
 
 fn tag_name(db: &Connection, id: i64) -> rusqlite::Result<String> {
-    db.row("SELECT name FROM tags WHERE id = ?1", [id], |r| r.get(0))
+    db.row(&format!("SELECT {} FROM tags t WHERE id = ?1", crate::tag_ref::written_sql("t")), [id], |r| r.get(0))
 }
 
 pub fn preview(db: &Connection, ids: &[i64]) -> rusqlite::Result<DeletePreview> {
@@ -207,8 +211,9 @@ pub fn preview(db: &Connection, ids: &[i64]) -> rusqlite::Result<DeletePreview> 
     let marks = marks(ids.len());
     let parents: Vec<(i64, String)> = db
         .prepare(&format!(
-            "SELECT DISTINCT t.id, t.name FROM tag_parents r JOIN tags t ON t.id = r.parent_id
-              WHERE r.child_id IN ({marks}) AND r.parent_id NOT IN ({marks}) ORDER BY t.name"
+            "SELECT DISTINCT t.id, {} FROM tag_parents r JOIN tags t ON t.id = r.parent_id
+              WHERE r.child_id IN ({marks}) AND r.parent_id NOT IN ({marks}) ORDER BY 2",
+            crate::tag_ref::written_sql("t")
         ))?
         .query_map(rusqlite::params_from_iter(ids.iter().chain(ids.iter())), |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;

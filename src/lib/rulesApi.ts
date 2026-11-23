@@ -76,8 +76,10 @@ export type Chain = { tags: string[]; at: number };
 export type DeleteCheck = { media: number; chains: Chain[] };
 
 /** Groupe de synonymes d'un code de partage : son tag principal et ses autres noms, fusionnés ou non (lot R8). */
-export type SharedGroup = { principal: string; names: { name: string; merged: boolean }[] };
-export type SharedRule = { child: string; parent: string; enabled: boolean };
+/** Groupe et règle d'un code de partage : noms (sans numéro de doublon) et, depuis « MYBOARD-TAGS-3 », clé de catégorie
+ *  de chaque tag (TAGM-28 : même nom dans plusieurs catégories ; absente des anciens codes). */
+export type SharedGroup = { principal: string; principalCategory?: string; names: { name: string; category?: string; merged: boolean }[] };
+export type SharedRule = { child: string; childCategory?: string; parent: string; parentCategory?: string; enabled: boolean };
 export type SharedList = { tags: SharedTag[]; groups: SharedGroup[]; parents: SharedRule[] };
 /** Cases de la pop-in d'import (retour T3, point TAGM-18.4). */
 export type ImportOptions = { groups: boolean; parents: boolean; mergeExisting: boolean };

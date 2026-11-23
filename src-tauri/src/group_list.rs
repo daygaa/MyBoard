@@ -8,6 +8,7 @@ use rusqlite::{Connection, params};
 use serde::Serialize;
 
 use crate::groups::{group_of_tag, principal, tag_named};
+use crate::tag_ref::written_sql;
 use crate::tags::normalize;
 
 #[derive(Debug, Serialize)]
@@ -38,25 +39,28 @@ pub struct GroupRow {
 
 pub fn list(db: &Connection) -> rusqlite::Result<Vec<GroupRow>> {
     let mut names: HashMap<i64, Vec<NameRow>> = HashMap::new();
-    let mut stmt = db.prepare(
-        "SELECT n.group_id, n.id, n.tag_id, t.name, n.merged,
+    // Noms écrits (« nom##N » pour un nom en double, TAGM-28) : l'interface désigne les tags par eux.
+    let mut stmt = db.prepare(&format!(
+        "SELECT n.group_id, n.id, n.tag_id, {}, n.merged,
                 CASE WHEN n.merged THEN (SELECT COUNT(*) FROM tag_group_media m WHERE m.name_id = n.id) ELSE t.media_count END
-           FROM tag_group_names n JOIN tags t ON t.id = n.tag_id ORDER BY 4",
-    )?;
+           FROM tag_group_names n JOIN tags t ON t.id = n.tag_id ORDER BY t.name, t.dup",
+        written_sql("t")
+    ))?;
     for row in stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, NameRow { id: r.get(1)?, tag_id: r.get(2)?, name: r.get(3)?, merged: r.get(4)?, media: r.get(5)? })))? {
         let (group, name) = row?;
         names.entry(group).or_default().push(name);
     }
     // Médias du groupe : ceux du principal (les médias fusionnés le portent), plus ceux des noms reliés.
-    let mut stmt = db.prepare(
+    let mut stmt = db.prepare(&format!(
         "SELECT g.id, g.principal_id, g.created_at,
                 CASE WHEN EXISTS (SELECT 1 FROM tag_group_names n WHERE n.group_id = g.id AND n.merged = 0)
                      THEN (SELECT COUNT(DISTINCT mt.media_id) FROM media_tags mt
                             WHERE mt.tag_id IN (SELECT g.principal_id UNION SELECT tag_id FROM tag_group_names WHERE group_id = g.id AND merged = 0))
                      ELSE (SELECT media_count FROM tags WHERE id = g.principal_id) END,
-                (SELECT name FROM tags WHERE id = g.principal_id)
+                (SELECT {} FROM tags p WHERE p.id = g.principal_id)
            FROM tag_groups g",
-    )?;
+        written_sql("p")
+    ))?;
     let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?, r.get::<_, String>(4)?)))?;
     let mut out = Vec::new();
     for row in rows {
@@ -99,17 +103,19 @@ pub struct Preview {
     pub replaced_media: i64,
 }
 
+/// Nom écrit du tag (« nom##N » s'il partage son nom) et ses médias.
 fn tag_name(db: &Connection, tag: i64) -> rusqlite::Result<(String, i64)> {
-    db.query_row("SELECT name, media_count FROM tags WHERE id = ?1", [tag], |r| Ok((r.get(0)?, r.get(1)?)))
+    db.query_row(&format!("SELECT {}, media_count FROM tags t WHERE id = ?1", written_sql("t")), [tag], |r| Ok((r.get(0)?, r.get(1)?)))
 }
 
 /// Noms d'un groupe (hors principal), avec leur état et leurs médias.
 fn members(db: &Connection, group: i64) -> rusqlite::Result<Vec<(i64, PreviewName)>> {
-    db.prepare(
-        "SELECT n.tag_id, t.name, n.merged,
+    db.prepare(&format!(
+        "SELECT n.tag_id, {}, n.merged,
                 CASE WHEN n.merged THEN (SELECT COUNT(*) FROM tag_group_media m WHERE m.name_id = n.id) ELSE t.media_count END
-           FROM tag_group_names n JOIN tags t ON t.id = n.tag_id WHERE n.group_id = ?1 ORDER BY 2",
-    )?
+           FROM tag_group_names n JOIN tags t ON t.id = n.tag_id WHERE n.group_id = ?1 ORDER BY t.name, t.dup",
+        written_sql("t")
+    ))?
     .query_map([group], |r| Ok((r.get(0)?, PreviewName { name: r.get(1)?, merged: r.get(2)?, media: r.get(3)? })))?
     .collect()
 }
@@ -163,12 +169,18 @@ pub fn preview(db: &Connection, principal_text: &str, names: &[String], promote:
     seen.extend(out.existing.iter().map(|n| n.name.clone()));
     for raw in names {
         let Some(name) = normalize(raw) else { continue };
-        if seen.contains(&name) {
+        // Un tag compte par sa forme écrite exacte (« chat##1 » tapé pour un « chat » seul de son nom : le même tag).
+        let found = tag_named(db, &name)?;
+        let key = match found {
+            Some(tag) => tag_name(db, tag)?.0,
+            None => name.clone(),
+        };
+        if seen.contains(&key) {
             continue;
         }
         // Un tag d'un autre groupe (fusionné ou non) : tout ce groupe est réuni. Un nom qui n'est pas encore un
         // tag le deviendra (le formulaire le crée d'abord par sa pop-in).
-        let other = match tag_named(db, &name)? {
+        let other = match found {
             Some(tag) => group_of_tag(db, tag)?.map(Ok).unwrap_or(Err(tag)),
             None => {
                 seen.push(name.clone());

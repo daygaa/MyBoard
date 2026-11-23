@@ -60,8 +60,9 @@ export function ImportTagsDialog({ onClose }: { onClose: () => void }) {
     placeholderData: keepPreviousData,
   });
   const present = useMemo(() => new Set(preview?.present ?? []), [preview]);
-  // Un nom en double dans le code ne compte qu'une fois.
-  const rows = [...new Map((shared?.tags ?? []).map((t) => [normalizeTag(t.name), t])).entries()].map(([name, t]) => ({ ...t, name, present: present.has(name) }));
+  // Un même nom peut venir dans plusieurs catégories (TAGM-28) : une ligne par nom ET catégorie (« clé:nom », comme
+  // `present`) ; un même nom et une même catégorie en double dans le code ne comptent qu'une fois.
+  const rows = [...new Map((shared?.tags ?? []).map((t) => [`${t.category}:${normalizeTag(t.name)}`, { ...t, name: normalizeTag(t.name) }])).entries()].map(([key, t]) => ({ ...t, key, present: present.has(key) }));
   const colorOf = (key: string) => categories.find((c) => c.key === key)?.color;
   const creates = preview ? preview.tags.length + preview.groups + preview.parents.length : 0;
 
@@ -147,7 +148,7 @@ export function ImportTagsDialog({ onClose }: { onClose: () => void }) {
             {rows.map((r) => (
               // Un nom long est coupé par « … » (le tiers du cadre environ) ; le nom entier est dans la bulle (point TAGM-18.10).
               <span
-                key={r.name}
+                key={r.key}
                 title={`${displayTag(r.name)}${r.present ? " (déjà présent : inchangé)" : r.description ? ` : ${r.description}` : ""}`}
                 className="max-w-[14rem] truncate rounded-md border px-2 py-0.5 font-mono text-xs"
                 style={r.present ? undefined : { color: colorOf(r.category), borderColor: `${colorOf(r.category)}4d` }}

@@ -45,7 +45,7 @@ fn origin(db: &Connection, media: i64, tag: i64) -> rusqlite::Result<i64> {
 }
 
 fn name(db: &Connection, tag: i64) -> rusqlite::Result<String> {
-    db.query_row("SELECT name FROM tags WHERE id = ?1", [tag], |r| r.get(0))
+    db.query_row(&format!("SELECT {} FROM tags t WHERE id = ?1", crate::tag_ref::written_sql("t")), [tag], |r| r.get(0))
 }
 
 /// Retire de `media` ce que les chaînes des `tags` (déjà retirés) y ont posé et remet ce qui reste justifié.

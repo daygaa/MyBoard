@@ -22,6 +22,7 @@ use rusqlite::{Connection, params_from_iter};
 
 use crate::library::{KINDS, ListPage, ListQuery, media_rows, order_by, paging, selected_kinds};
 use crate::scope::Scope;
+use crate::tag_ref::split;
 use crate::tags::normalize;
 
 enum Term {
@@ -149,17 +150,17 @@ fn term_set(db: &Connection, sets: &mut HashMap<String, Arc<RoaringBitmap>>, ter
     match term {
         // Tag inexistant : ensemble vide (aucun résultat s'il est demandé, sans effet s'il est exclu). Un nom
         // vaut pour tout son groupe de synonymes (refonte, décision D5) : le principal (que portent les médias
-        // des tags fusionnés) et les noms reliés ; un tag fusionné tapé donne son groupe.
-        Term::Exact(name) => set(
-            db,
-            sets,
-            format!("t:{name}"),
-            &format!(
-                "WITH found(id) AS (SELECT id FROM tags WHERE name = ?1),
-                 {GROUP_TAGS} ORDER BY media_id"
-            ),
-            &[name],
-        ),
+        // des tags fusionnés) et les noms reliés ; un tag fusionné tapé donne son groupe. « nom##N » (TAGM-28) : le
+        // tag de ce numéro seulement (un numéro qui n'existe pas : ensemble vide). Un nom en double écrit seul n'est
+        // jamais envoyé par l'interface (elle fait choisir) ; venu d'une recherche lancée avant le doublon, il vaut
+        // pour tous les tags de ce nom.
+        Term::Exact(text) => {
+            let written = split(text);
+            let dup = written.dup.unwrap_or(-1).to_string();
+            let (found, params): (&str, Vec<&str>) =
+                if written.marked { ("SELECT id FROM tags WHERE name = ?1 AND dup = ?2", vec![written.name, &dup]) } else { ("SELECT id FROM tags WHERE name = ?1", vec![text]) };
+            set(db, sets, format!("t:{text}"), &format!("WITH found(id) AS ({found}), {GROUP_TAGS} ORDER BY media_id"), &params)
+        }
         // Joker : chaque tag trouvé (fusionné ou non) compte avec son groupe (D5.1).
         Term::Prefix(prefix) => set(
             db,

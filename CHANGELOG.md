@@ -3,6 +3,25 @@
 Format : une entrée par tâche livrée, la plus récente en haut. Les IDs renvoient à `docs/SPEC.md`.
 La colonne « Backup » renvoie au dossier `Backups/vX` correspondant.
 
+## Lot R10 : même nom de tag dans deux catégories, zoom 800 % (23/11/2026) — Backup v164
+
+SPEC : TAGM-28 `[~]`, VIEW-71 `[~]` ; D-088.
+
+- Un même nom de tag peut exister dans plusieurs catégories (schéma 25). À la première ouverture, MyBoard pose une
+  copie de sécurité de la base à côté d'elle (« myboard-avant-schema-25.db ») puis recopie la table des tags, sans
+  rien changer aux tags ni à leurs liens.
+- « Créer un tag » du gestionnaire : un nom déjà pris dans une autre catégorie est permis (avis « Un tag "X" existe
+  déjà dans la catégorie « Y » ») ; refusé dans la même catégorie ou s'il contient « ## ».
+- Dans les champs (visionneuse, recherche, tags par défaut de l'Importer, barre de la sélection, synonymes et
+  parents), un nom en double s'écrit « nom##N » ; écrit seul, rien n'est validé et la liste s'ouvre pour choisir
+  (tous les tags de ce nom en tête). Ailleurs, seul le nom s'affiche, en couleur de sa catégorie.
+- Renommer ou changer de catégorie : permis si le nom n'existe que dans une autre catégorie ; dans la même, « Créer un
+  synonyme ? » est proposé (le tag ne change pas de catégorie).
+- Corbeille, réimport d'un média supprimé, code de partage (nouveau format « MYBOARD-TAGS-3 », anciens codes lus) et
+  tags proches tiennent compte du nom ET de la catégorie.
+- Visionneuse : zoom jusqu'à 800 % (images et vidéos), « 800 % » dans « Zoom ▸ », molette deux fois plus rapide
+  au-delà de 400 %.
+
 ## Lot R9, 12e tour : bulles des textes coupés (23/11/2026) — Backup v163
 
 SPEC : VIEW-78 `[x]`, VIEW-80 `[~]`, VIEW-81 `[x]`.

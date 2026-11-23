@@ -4,6 +4,7 @@
 // Tags proches (TAGM-13) : lib/similarTags.ts. Code de partage d'une liste de tags : lib/shareCode.ts.
 
 import { currentTerms, renameSearchTag } from "@/stores/search";
+import { useSynonymOffers } from "@/stores/synonymOffers";
 import { useViewer } from "@/stores/viewer";
 import { api, type TrashTag } from "./api";
 import { queryClient } from "./queryClient";
@@ -27,7 +28,13 @@ export async function runTagAction<T>(action: string, call: () => Promise<T>): P
   }
 }
 
-export const setTagsCategory = (ids: number[], categoryId: number) => runTagAction("Changer de catégorie", () => api.setTagsCategory(ids, categoryId));
+/** Changer de catégorie ; un tag dont le nom existe déjà dans la catégorie choisie reste dans la sienne, et la pop-in
+ *  « Créer un synonyme ? » le propose (TAGM-28, Q80 A). */
+export async function setTagsCategory(ids: number[], categoryId: number) {
+  const result = await runTagAction("Changer de catégorie", () => api.setTagsCategory(ids, categoryId));
+  if (result?.conflicts.length) useSynonymOffers.getState().offer(result.conflicts);
+  return result;
+}
 export const setTagsHidden = (ids: number[], hidden: boolean) =>
   runTagAction(hidden ? "Masquer de la recherche" : "Ne plus masquer de la recherche", () => api.setTagsHidden(ids, hidden));
 /** Supprimer (corbeille ou définitif) : les tags disparaissent au clic, le travail se fait en arrière-plan (TAGM-23). */

@@ -3,7 +3,10 @@
 // (retour T3, point TAGM-15.8 ; refonte, D7, D8, lot R6-1) : les deux tags seront reliés, interrupteur « Fusionner »
 // éteint d'office (allumé si le groupe est entièrement fusionné, D2.2) ; la pop-in de fusion ou de réunion de groupes
 // suit si besoin. La même pop-in sert au renommage dans la ligne du gestionnaire (TAGM-04). Un tag renommé dans la
-// recherche en cours y prend son nouveau nom (SRCH-27).
+// recherche en cours y prend son nouveau nom (SRCH-27). Même nom dans une autre catégorie (TAGM-28, Q80 A) : renommé
+// (numéro de doublon qui suit) ; la proposition ne vient que pour un tag de la même catégorie ; « ## » est refusé.
+// `category` : la même pop-in propose de relier un tag dont la catégorie n'a pas pu changer (nom déjà pris dans la
+// catégorie choisie, Q80 A).
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -14,6 +17,7 @@ import { api, type Renamed, type TagInfo } from "@/lib/api";
 import { createGroup } from "@/lib/groupRules";
 import { rulesApi } from "@/lib/rulesApi";
 import { media, q } from "@/lib/tagRules";
+import { DUP_MARK, writtenName } from "@/lib/tagRef";
 import { displayTag, normalizeTag } from "@/lib/tags";
 import { followRename, runTagAction } from "@/lib/tagManager";
 import { useViewer } from "@/stores/viewer";
@@ -24,20 +28,22 @@ const GOLD = "bg-[#d9a94e] text-[#1a1408] hover:bg-[#e3b75f] disabled:hover:bg-[
 
 type Existing = Extract<Renamed, { kind: "exists" }>;
 
-type Source = Pick<TagInfo, "id" | "name">;
+type Source = Pick<TagInfo, "id" | "name" | "dup">;
 
 /** « Créer un synonyme ? » : `source` rejoint le groupe du tag existant (relié, ou fusionné avec l'interrupteur). */
-export function SynonymTagDialog({ source, existing, onCancel, onDone }: { source: Source; existing: Existing; onCancel: () => void; onDone: () => void }) {
-  const { data: preview } = useQuery({ queryKey: ["group-preview", existing.name, [source.name]], queryFn: () => rulesApi.groupPreview(existing.name, [source.name]) });
+export function SynonymTagDialog({ source, existing, onCancel, onDone, category = false }: { source: Source; existing: Existing; onCancel: () => void; onDone: () => void; category?: boolean }) {
+  const from = writtenName(source);
+  const { data: preview } = useQuery({ queryKey: ["group-preview", existing.name, [from]], queryFn: () => rulesApi.groupPreview(existing.name, [from]) });
   const [merge, setMerge] = useState<boolean | null>(null);
   const on = merge ?? preview?.fullyMerged ?? false;
   const nothing = preview !== undefined && preview.added.length === 0;
   const create = () => {
     if (!preview || nothing) return;
     onDone();
-    void createGroup({ id: existing.id, name: preview.principal ?? existing.name }, [source.name], on, preview, [], () => {}, true);
+    void createGroup({ id: existing.id, name: preview.principal ?? existing.name }, [from], on, preview, [], () => {}, true);
   };
-  const where = existing.alias ? `${q(existing.alias)} est fusionné dans ${q(existing.name)}` : `${q(existing.name)} existe déjà`;
+  const where = existing.alias ? `${q(existing.alias)} est fusionné dans ${q(existing.name)}` : `${q(existing.name)} existe déjà${category ? " dans cette catégorie" : ""}`;
+  const nothingMoves = category ? "Rien ne change de catégorie." : "Rien n'est renommé.";
   return (
     <Modal
       open
@@ -48,8 +54,8 @@ export function SynonymTagDialog({ source, existing, onCancel, onDone }: { sourc
       title="Créer un synonyme ?"
       description={
         nothing
-          ? `${q(source.name)} est déjà un synonyme de ${q(preview.principal ?? existing.name)}.`
-          : `${where} (${media(existing.mediaCount)}). ${q(source.name)} et ${q(existing.name)} seront reliés : chercher l'un trouvera aussi l'autre. Rien n'est renommé.`
+          ? `${q(from)} est déjà un synonyme de ${q(preview.principal ?? existing.name)}.`
+          : `${where} (${media(existing.mediaCount)}). ${q(from)} et ${q(existing.name)} seront reliés : chercher l'un trouvera aussi l'autre. ${nothingMoves}`
       }
       footer={
         <>
@@ -72,14 +78,18 @@ export function SynonymTagDialog({ source, existing, onCancel, onDone }: { sourc
 export async function renameTag(tag: Source, name: string): Promise<true | Existing | null> {
   const result = await runTagAction("Renommer le tag", () => api.renameTag(tag.id, name));
   if (result?.kind === "exists") return result;
+  if (result?.kind === "reserved") {
+    useViewer.getState().setError({ action: "Renommer le tag", code: null, message: `Un nom de tag ne peut pas contenir « ${DUP_MARK} ».` });
+    return null;
+  }
   if (result?.kind === "ownAlias") {
     // Texte de l'utilisateur (réponse 6 du lot R7 ; retour T3, point TAGM-11.2).
-    const message = `${q(normalizeTag(name))} est un tag existant et est déjà un synonyme de ${q(tag.name)} : pour en faire le tag principal, utilisez l'étoile de son groupe dans Gestionnaire de tags › Synonymes et parents.`;
+    const message = `${q(normalizeTag(name))} est un tag existant et est déjà un synonyme de ${q(writtenName(tag))} : pour en faire le tag principal, utilisez l'étoile de son groupe dans Gestionnaire de tags › Synonymes et parents.`;
     useViewer.getState().setError({ action: "Renommer le tag", code: null, message });
     return null;
   }
   if (result?.kind !== "done") return null;
-  followRename(tag.name, normalizeTag(name));
+  followRename(writtenName(tag), result.name);
   return true;
 }
 

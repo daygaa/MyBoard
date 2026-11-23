@@ -1,13 +1,21 @@
 // Noms de tags et termes de recherche, côté interface (mêmes règles que src-tauri/src/tags.rs).
 
+import { baseName } from "./tagRef";
+
 /** Nom normalisé : minuscules, espaces → « _ » (SRCH-05, D-016). Un « - » au début et un
  *  « * » à la fin sont réservés à la recherche (exclusion, joker). */
 export function normalizeTag(raw: string): string {
   return raw.trim().split(/\s+/).join("_").toLowerCase().replace(/^-+/, "").replace(/\*+$/, "");
 }
 
-/** Nom affiché : « long_hair » → « long hair » (comme la v8, D-016). */
+/** Nom affiché : « long_hair » → « long hair » (comme la v8, D-016) ; sans le numéro d'un nom en double
+ *  (« chat##2 » → « chat », TAGM-28 : la couleur de sa catégorie le distingue, Q79 B). */
 export function displayTag(name: string): string {
+  return spacedTag(baseName(name));
+}
+
+/** Espaces à la place des « _ », numéro de doublon gardé (tag cité par `q()` : il retrouve le bon tag, TagText). */
+export function spacedTag(name: string): string {
   return name.replace(/_/g, " ");
 }
 

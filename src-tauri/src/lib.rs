@@ -39,6 +39,7 @@ pub mod tag_delete;
 pub mod tag_import;
 pub mod tag_jobs;
 pub mod tag_manager;
+pub mod tag_ref;
 pub mod tag_trash;
 pub mod tag_rules;
 pub mod tagging;
@@ -181,6 +182,7 @@ pub fn run() {
             tags::tag_categories,
             tags::autocomplete_tags,
             tags::find_tag,
+            tags::tag_name_states,
             tags::page_tags,
             tags::add_media_tag,
             tags::remove_media_tag,

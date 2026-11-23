@@ -23,19 +23,13 @@ pub fn principal(db: &Connection, group: i64) -> rusqlite::Result<i64> {
     db.query_row("SELECT principal_id FROM tag_groups WHERE id = ?1", [group], |r| r.get(0))
 }
 
-/// Tag fusionné portant ce nom : (son nom dans le groupe, son groupe, le principal). Taper ce nom donne le
-/// principal (D-047).
-pub fn merged_name(db: &Connection, name: &str) -> rusqlite::Result<Option<(i64, i64, i64)>> {
-    db.prepare_cached(
-        "SELECT n.id, n.group_id, g.principal_id FROM tag_group_names n JOIN tags t ON t.id = n.tag_id JOIN tag_groups g ON g.id = n.group_id
-          WHERE t.name = ?1 AND n.merged = 1",
-    )?
-    .query_row([name], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-    .optional()
-}
-
+/// Tag désigné par ce nom écrit (déjà normalisé ; « nom##N » pour un nom en double, TAGM-28) : aucun si le nom est en
+/// double sans numéro ou si le numéro n'existe pas.
 pub fn tag_named(db: &Connection, name: &str) -> rusqlite::Result<Option<i64>> {
-    db.prepare_cached("SELECT id FROM tags WHERE name = ?1")?.query_row([name], |r| r.get(0)).optional()
+    Ok(match crate::tag_ref::named(db, name)? {
+        crate::tag_ref::Named::One(id) => Some(id),
+        _ => None,
+    })
 }
 
 pub(crate) fn ids(db: &Connection, sql: &str, group: i64) -> rusqlite::Result<Vec<i64>> {

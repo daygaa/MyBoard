@@ -6,6 +6,7 @@ use anyhow::Context;
 use rusqlite::Connection;
 
 pub mod name_key;
+mod schema_v25;
 
 /// Migrations dans l'ordre : l'indice + 1 = numéro de version (`PRAGMA user_version`).
 const MIGRATIONS: &[&str] = &[
@@ -64,8 +65,9 @@ impl Cached for Connection {
     }
 }
 
-/// Amène le schéma à la dernière version, chaque migration dans sa propre transaction.
-pub fn migrate(conn: &mut Connection) -> anyhow::Result<()> {
+/// Amène le schéma à la dernière version, chaque migration dans sa propre transaction ; la 25 (recopie de la table
+/// des tags, TAGM-28) est écrite en Rust, avec une copie de sécurité de la base posée à côté de `path`.
+pub fn migrate(conn: &mut Connection, path: Option<&Path>) -> anyhow::Result<()> {
     let current: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
     for (index, sql) in MIGRATIONS.iter().enumerate().skip(current as usize) {
         let version = index as i64 + 1;
@@ -75,13 +77,16 @@ pub fn migrate(conn: &mut Connection) -> anyhow::Result<()> {
         tx.pragma_update(None, "user_version", version)?;
         tx.commit()?;
     }
+    if current < 25 {
+        schema_v25::run(conn, path, current)?;
+    }
     Ok(())
 }
 
 /// Ouvre la base et applique les migrations ; puis la clé de tri du nom des médias qui n'en ont pas (FILT-09).
 pub fn open_and_migrate(path: &Path) -> anyhow::Result<Connection> {
     let mut conn = open(path)?;
-    migrate(&mut conn)?;
+    migrate(&mut conn, Some(path))?;
     name_key::fill_missing(&mut conn)?;
     Ok(conn)
 }

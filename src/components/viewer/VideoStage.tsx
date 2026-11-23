@@ -1,5 +1,5 @@
 // Vidéo de la visionneuse avec le lecteur personnalisé (VIEW-29) et le même zoom que les
-// images (ZOOM-08) : molette ancrée sous le curseur, glisser si zoomé, ×4 maximum.
+// images (ZOOM-08) : molette ancrée sous le curseur, glisser si zoomé, ×8 (800 %) maximum (VIEW-71).
 // - Clic sur la vidéo = lecture / pause ; clic sur le fond = dézoom, puis fermeture.
 // - Échap : revient d'abord à la taille d'origine, puis ferme la visionneuse.
 // - Espace = lecture / pause ; image par image, vidéo en pause : touche « , ? » = reculer,

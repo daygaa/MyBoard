@@ -58,7 +58,10 @@ export function ExportTagsDialog({ visible, filtered, all, checked, categories, 
   const [options, setOptions] = useState<ExportOptions>({ hidden: false, groups: true, fullGroups: false, parents: true, wholeChains: false });
   const set = (patch: Partial<ExportOptions>) => setOptions((o) => ({ ...o, ...patch }));
   const chosen = which === "checked" ? checked : which === "filter" ? visible : all;
-  const selection = useMemo(() => exportSelection(chosen, tagOf, rules, options), [chosen, tagOf, rules, options]);
+  const selection = useMemo(
+    () => exportSelection(chosen, tagOf, rules, options, (id) => categories.find((c) => c.id === id)?.key ?? "general"),
+    [chosen, tagOf, rules, options, categories],
+  );
   const n = selection.tags.length;
 
   const copy = () => {

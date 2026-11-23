@@ -20,6 +20,7 @@ import { unmarked } from "@/lib/keepWords";
 import type { PillDoc } from "@/lib/pillText";
 import { rulesApi } from "@/lib/rulesApi";
 import { runTagAction } from "@/lib/tagManager";
+import { writtenAlias, writtenName } from "@/lib/tagRef";
 import { displayTag, normalizeTag } from "@/lib/tags";
 
 /** `alias` : le nom du tag fusionné tapé, quand le texte a donné son tag principal. */
@@ -34,19 +35,22 @@ export type Picked = { id: number | null; name: string; alias?: string; category
  *  (`null` : « Tag principal » et « Enfant » veulent un tag existant, point TAGM-15.23). */
 export function useTagResolver() {
   const [pending, setPending] = useState<{ name: string; later: boolean; done: (tag: Picked | null) => void } | null>(null);
-  const find = async (text: string): Promise<{ name: string; found: Named | null }> => {
+  // Formes écrites (« nom##N » pour un nom en double, TAGM-28) ; `open` : nom en double écrit seul ou numéro qui
+  // n'existe pas, rien n'est validé (la liste reste ouverte pour choisir) et la pop-in de création ne s'ouvre jamais.
+  const find = async (text: string): Promise<{ name: string; found: Named | null; open: boolean }> => {
     const name = normalizeTag(text);
-    const found = name ? await api.findTag(name).catch(() => null) : null;
-    return { name, found: found ? { id: found.id, name: found.name, alias: found.alias ?? undefined } : null };
+    const [state] = name ? await api.tagNameStates([name]).catch(() => ["missing" as const]) : ["missing" as const];
+    const found = state === "one" ? await api.findTag(name).catch(() => null) : null;
+    return { name, open: state === "several" || state === "bad", found: found ? { id: found.id, name: writtenName(found), alias: writtenAlias(found) } : null };
   };
   const ask = (name: string, later: boolean) => new Promise<Picked | null>((done) => setPending({ name, later, done }));
   const resolve = async (text: string): Promise<Named | null> => {
-    const { name, found } = await find(text);
-    return name ? (found ?? ((await ask(name, false)) as Named | null)) : null;
+    const { name, found, open } = await find(text);
+    return name && !open ? (found ?? ((await ask(name, false)) as Named | null)) : null;
   };
   const resolveLater = async (text: string): Promise<Picked | null> => {
-    const { name, found } = await find(text);
-    return name ? (found ?? (await ask(name, true))) : null;
+    const { name, found, open } = await find(text);
+    return name && !open ? (found ?? (await ask(name, true))) : null;
   };
   const resolveExisting = async (text: string): Promise<Named | null> => (await find(text)).found;
   const dialog = (
@@ -60,6 +64,7 @@ export function useTagResolver() {
         if (!pending) return;
         setPending(null);
         if (pending.later) return pending.done({ id: null, name: pending.name, category: categoryId });
+        // Créé dans la catégorie choisie (TAGM-28 : même si le nom existe ailleurs entre-temps).
         void runTagAction("Créer le tag", () => rulesApi.createTag(pending.name, categoryId)).then((id) => pending.done(id === undefined ? null : { id, name: pending.name }));
       }}
     />
@@ -93,7 +98,7 @@ const same = (a: Picked, b: Picked) => a.id === b.id && a.name === b.name && a.a
 /** Deux champs « gauche → droite » et « Créer ». */
 export function RuleForm({ zone, placeholders, onAdd, tags, tagOf, className, saved, onDocs }: Props) {
   const { color } = useCategories();
-  const byName = useMemo(() => new Map(tags.map((t) => [t.name, t])), [tags]);
+  const byName = useMemo(() => new Map(tags.map((t) => [writtenName(t), t])), [tags]);
   const left = usePills<Picked>(same, saved?.[0]);
   const right = usePills<Picked>(same, saved?.[1]);
   useEffect(() => onDocs?.([left.doc, right.doc]), [left.doc, right.doc]); // `onDocs` : écriture dans un état extérieur
@@ -132,11 +137,11 @@ export function RuleForm({ zone, placeholders, onAdd, tags, tagOf, className, sa
       pills={pills}
       pillKey={(t) => `${t.id ?? "nouveau"}:${t.alias ?? t.name}`}
       resolve={(raw) => pick(raw, part === "gauche")}
-      toItem={(tag) => ({ id: tag.id, name: tag.name, alias: tag.alias ?? undefined })}
+      toItem={(tag) => ({ id: tag.id, name: writtenName(tag), alias: writtenAlias(tag) })}
       toClip={(t) => ({ name: t.alias ?? t.name, categoryId: (t.id !== null ? tagOf(t.id)?.categoryId : t.category) ?? 0 })}
       fromClip={(c) => {
         const t = byName.get(c.name);
-        return t ? { id: t.id, name: t.name } : null;
+        return t ? { id: t.id, name: writtenName(t) } : null;
       }}
       taken={(tag) => (other?.id === tag.id ? "Ce tag est déjà dans l'autre champ" : null)}
       onSubmit={() => void submit()}

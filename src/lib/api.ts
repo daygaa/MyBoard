@@ -103,8 +103,12 @@ export type TagInfo = {
   hidden: boolean;
   /** Bulle d'aide au survol du tag (TAGM-14). */
   description: string | null;
+  /** Numéro de doublon, seulement si un autre tag porte le même nom (TAGM-28) : forme écrite « nom##N » (`writtenName`). */
+  dup?: number;
   /** Suggestion venue d'un synonyme (TAGM-15) : le nom tapé, affiché « synonyme → nom ». */
   alias?: string;
+  /** Numéro de doublon du nom fusionné, s'il partage son nom (TAGM-28, Q105 A). */
+  aliasDup?: number;
   /** Autres noms reliés de son groupe (suggestions et `findTag` seulement ; retour T3, points TAGM-15.26 et
    *  TAGM-15.27). */
   synonyms?: Synonym[];
@@ -156,13 +160,21 @@ export type TagManagerData = {
 /** Retrait d'un enfant (TAGM-22) : parents qui partiraient (ordre de la chaîne), pour chacun le nombre de médias d'où
  *  il partirait (`counts`), médias touchés, tags d'où partent les chaînes. */
 export type ChainParents = { parents: string[]; counts: number[]; media: number; origins: string[] };
-export type Renamed = { kind: "done" } | { kind: "empty" } | { kind: "exists"; id: number; name: string; mediaCount: number; alias: string | null } | { kind: "ownAlias" };
+/** Renommé : sa nouvelle forme écrite (« nom##N » pour un nom en double, TAGM-28) ; `reserved` : nom avec « ## ». */
+export type Renamed = { kind: "done"; name: string } | { kind: "empty" } | { kind: "reserved" } | { kind: "exists"; id: number; name: string; mediaCount: number; alias: string | null } | { kind: "ownAlias" };
 
 /** Tag d'une liste partagée (TAGM-10, TAGM-18) : catégorie par sa clé (« general »…). */
 export type SharedTag = { name: string; category: string; hidden: boolean; description?: string | null };
 
-/** Tag à créer s'il n'existe pas ; la catégorie est ignorée pour un tag existant (IMP-31). */
-export type NewTag = { name: string; categoryId: number | null };
+/** Tag à créer s'il n'existe pas ; la catégorie est ignorée pour un tag existant (IMP-31). Nom écrit : « nom##N » pour
+ *  un nom en double (TAGM-28) ; `create` : pop-in de création, le tag est créé dans sa catégorie même si son nom existe
+ *  dans une autre. */
+export type NewTag = { name: string; categoryId: number | null; create?: boolean };
+/** Ce que désigne un nom écrit (TAGM-28) : un tag, aucun (à créer), plusieurs (à choisir), un numéro qui n'existe pas. */
+export type NameState = "one" | "missing" | "several" | "bad";
+/** Changement de catégorie : tags changés, et ceux dont le nom existe déjà dans la catégorie choisie (fusion proposée,
+ *  Q80 A). */
+export type CategoryChange = { changed: number; conflicts: { id: number; name: string; existing: Extract<Renamed, { kind: "exists" }> }[] };
 
 /** Fiche détaillée d'un média pour la visionneuse (VIEW-10, VIEW-23). */
 export type MediaDetail = {
@@ -432,6 +444,7 @@ export const api = {
   /** Réglage gardé dans la bibliothèque (table `settings`, TAGM-27) ; `null` : jamais écrit. */
   librarySetting: (key: string) => invoke<string | null>("library_setting", { key }),
   setLibrarySetting: (key: string, value: string | null) => invoke<void>("set_library_setting", { key, value }),
+  tagNameStates: (names: string[]) => invoke<NameState[]>("tag_name_states", { names }),
   findTag: (name: string) => invoke<TagInfo | null>("find_tag", { name }).then((t) => (t && withoutPending([t]).length ? t : null)),
   pageTags: (ids: number[]) => invoke<TagInfo[]>("page_tags", { ids }).then(withoutPending),
   addMediaTag: (mediaId: number, tag: NewTag) => invoke<void>("add_media_tag", { mediaId, tag }),
@@ -520,7 +533,7 @@ export const api = {
   // Gestionnaire de tags (TAGM-04 et suivants) et menus des tags (CTX-04, CTX-12).
   listManagedTags: () => invoke<TagManagerData>("list_managed_tags").then((d) => ({ ...d, tags: withoutPending(d.tags) })),
   renameTag: (id: number, name: string) => invoke<Renamed>("rename_tag", { id, name }),
-  setTagsCategory: (ids: number[], categoryId: number) => invoke<number>("set_tags_category", { ids, categoryId }),
+  setTagsCategory: (ids: number[], categoryId: number) => invoke<CategoryChange>("set_tags_category", { ids, categoryId }),
   setTagsHidden: (ids: number[], hidden: boolean) => invoke<number>("set_tags_hidden", { ids, hidden }),
   /** `withMerged`, `strip` : les cases de la pop-in de suppression (retour T3, point TAGM-15.28) ; `permanent` : sans
    *  passer par la corbeille (TAGM-19). Le travail se fait en arrière-plan (TAGM-23) : renvoie les tags concernés. */
@@ -528,7 +541,7 @@ export const api = {
     invoke<PendingTag[]>("delete_tags", { ids, withMerged, strip, removePosed, permanent }),
   /** Corbeille des tags (TAGM-19) ; restauration en arrière-plan, ou tout de suite avec `now` (TAGM-23). */
   trashList: () => invoke<TrashTag[]>("trash_list").then(withoutRestoring),
-  trashFind: (name: string) => invoke<TrashTag | null>("trash_find", { name }),
+  trashFind: (name: string, category: number | null = null) => invoke<TrashTag | null>("trash_find", { name, category }),
   trashRestore: (ids: number[], now = false) => invoke<number[]>("trash_restore", { ids, now }),
   tagJobsState: () => invoke<TagJobsState>("tag_jobs_state"),
   trashDelete: (ids: number[]) => invoke<number>("trash_delete", { ids }),

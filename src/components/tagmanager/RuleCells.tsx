@@ -18,6 +18,7 @@ import type { GroupRow, ParentRow } from "@/lib/rulesApi";
 import { TagText } from "@/components/tags/TagText";
 import { keepQuoted, quote } from "@/lib/keepWords";
 import { addParent } from "@/lib/tagRules";
+import { writtenName } from "@/lib/tagRef";
 import { displayTag, normalizeTag } from "@/lib/tags";
 import { cn } from "@/lib/utils";
 import { GroupNames } from "./GroupNames";
@@ -68,9 +69,9 @@ function AddField({ zone, placeholder, self, listed, onAdd }: { zone: string; pl
           setError(null);
         }}
         onSubmit={(v) => void submit(v)}
-        onPick={(tag) => void submit(tag.name)}
+        onPick={(tag) => void submit(writtenName(tag))}
         placeholder={placeholder}
-        taken={(tag) => (tag.name === self ? "C'est le tag lui-même" : listed.includes(tag.name) ? "Ce tag est déjà dans cette liste" : null)}
+        taken={(tag) => (writtenName(tag) === self ? "C'est le tag lui-même" : listed.includes(writtenName(tag)) ? "Ce tag est déjà dans cette liste" : null)}
         className="h-8"
         inputClassName="font-mono text-xs"
       />
@@ -101,7 +102,7 @@ export function SynonymsCell({ tag, group, tagOf }: { tag: ManagedTag; group: Gr
   const { resolveLater, dialog } = useTagResolver();
   const label = displayTag(tag.name);
   // Principal du groupe du tag, ou le tag lui-même : il devient principal du groupe créé par le premier ajout.
-  const chief = group ? { id: group.principalId, name: group.principalName } : { id: tag.id, name: tag.name };
+  const chief = group ? { id: group.principalId, name: group.principalName } : { id: tag.id, name: writtenName(tag) };
   const others = group ? group.names.length : 0;
   const manage = () => {
     popover.toggle();
@@ -138,7 +139,7 @@ export function ParentsCell({ tag, parents, childRules, tagOf }: { tag: ManagedT
   const popover = usePopover(WIDTH);
   const { resolve, dialog } = useTagResolver();
   const label = displayTag(tag.name);
-  const childNames = childRules.map((r) => ({ id: r.id, name: tagOf(r.childId)?.name ?? r.childName, enabled: r.enabled }));
+  const childNames = childRules.map((r) => ({ id: r.id, name: r.childName, enabled: r.enabled }));
   const title = `Parents de « ${label} »${childRules.length ? ` · ${formatNumber(childRules.length)} ${plural(childRules.length, "enfant")}` : ""}`;
   return (
     <>
@@ -149,8 +150,8 @@ export function ParentsCell({ tag, parents, childRules, tagOf }: { tag: ManagedT
           <AddField
             zone="gestionnaire-tags.parents.ajout"
             placeholder="Ajouter un parent…"
-            self={tag.name}
-            listed={parents.map((row) => tagOf(row.parentId)?.name ?? "")}
+            self={writtenName(tag)}
+            listed={parents.map((row) => row.parentName)}
             onAdd={async (text) => {
               const parent = await resolve(text);
               return parent ? addParent(tag, parent) : false;

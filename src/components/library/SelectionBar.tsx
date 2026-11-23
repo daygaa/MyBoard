@@ -19,6 +19,7 @@ import { api, type ChainParents, type TagInfo } from "@/lib/api";
 import { offerChainRemoval, previewChain } from "@/lib/chainRemoval";
 import { formatNumber, plural } from "@/lib/format";
 import { queryClient } from "@/lib/queryClient";
+import { writtenAlias, writtenName } from "@/lib/tagRef";
 import { displayTag, normalizeTag } from "@/lib/tags";
 import { refreshLibrary } from "@/stores/deletion";
 import { selectedIds, useSelection } from "@/stores/selection";
@@ -47,7 +48,8 @@ function focusAndSignal(input: HTMLElement | null) {
 export const focusTagAdder = () => focusAndSignal(adderInput);
 export const focusTagRemover = () => focusAndSignal(removerInput);
 
-type Chip = { name: string; categoryId: number };
+/** Tag à ajouter : forme écrite (« nom##N » pour un nom en double, TAGM-28) ; `create` : créé par la pop-in. */
+type Chip = { name: string; categoryId: number; create?: boolean };
 
 const FIELD = "flex min-h-9 min-w-0 flex-1 items-center rounded-lg border border-border bg-background px-1.5 py-1 focus-within:border-[#d9a94e]";
 
@@ -87,11 +89,14 @@ export function SelectionBar() {
   }, [active]); // `clear` ne fait que vider l'état : seul `active` compte
   if (!active) return null;
 
-  /** Tag tapé dans « Ajouter » : existant, sinon créé par la pop-in (annulée : le texte reste). */
+  /** Tag tapé dans « Ajouter » : existant, sinon créé par la pop-in (annulée : le texte reste). Nom en double écrit
+   *  seul, numéro qui n'existe pas : le texte reste, la liste ouverte pour choisir (TAGM-28). */
   const resolveAdd = async (raw: string): Promise<Chip | null> => {
     const name = normalizeTag(raw);
     if (!name) return null;
-    const existing = await api.findTag(name);
+    const [state] = await api.tagNameStates([name]);
+    if (state === "several" || state === "bad") return null;
+    const existing = state === "one" ? await api.findTag(name) : null;
     if (existing) return { name, categoryId: existing.categoryId };
     return new Promise((done) => {
       created.current = done;
@@ -142,10 +147,10 @@ export function SelectionBar() {
         pillKey={(chip) => chip.name}
         resolve={resolveAdd}
         // Nom fusionné choisi (« bagnole → voiture ») : envoyé tel quel, comme tapé, pour que la défusion le rende (TAGM-26).
-        toItem={(tag) => ({ name: tag.alias ?? tag.name, categoryId: tag.categoryId })}
+        toItem={(tag) => ({ name: writtenAlias(tag) ?? writtenName(tag), categoryId: tag.categoryId })}
         toClip={(chip) => chip}
         fromClip={(c) => c}
-        taken={(tag) => (common.includes(tag.name) ? "Ce tag appartient déjà à tous les médias sélectionnés" : null)}
+        taken={(tag) => (common.includes(writtenName(tag)) ? "Ce tag appartient déjà à tous les médias sélectionnés" : null)}
         placeholder="Ajouter des tags…"
         onSubmit={applyIfReady}
         onFocus={() => setAdding(true)}
@@ -164,11 +169,11 @@ export function SelectionBar() {
         className={FIELD}
         pills={remover}
         pillKey={(tag) => tag.id}
-        resolve={(raw) => present.find((t) => t.name === normalizeTag(raw)) ?? null}
+        resolve={(raw) => present.find((t) => writtenName(t) === normalizeTag(raw)) ?? null}
         toItem={(tag) => tag}
-        toClip={(tag) => ({ name: tag.name, categoryId: tag.categoryId })}
+        toClip={(tag) => ({ name: writtenName(tag), categoryId: tag.categoryId })}
         // Seuls les tags portés par la sélection peuvent être retirés.
-        fromClip={(c) => present.find((t) => t.name === c.name) ?? null}
+        fromClip={(c) => present.find((t) => writtenName(t) === c.name) ?? null}
         source={present}
         placeholder="Retirer des tags…"
         onSubmit={applyIfReady}
@@ -200,7 +205,7 @@ export function SelectionBar() {
           setToCreate(null);
         }}
         onCreate={(categoryId) => {
-          if (toCreate) created.current({ name: toCreate, categoryId });
+          if (toCreate) created.current({ name: toCreate, categoryId, create: true });
           setToCreate(null);
         }}
       />

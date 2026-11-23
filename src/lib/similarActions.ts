@@ -10,6 +10,7 @@ import { mergeRules } from "./mergeRules";
 import { rulesApi } from "./rulesApi";
 import { fullyMerged, mainGroup, type SimilarBlock } from "./similarTags";
 import { ask, runTagAction } from "./tagRules";
+import { writtenName } from "./tagRef";
 
 /** Réglages d'un bloc dans la pop-in : tags décochés, tag principal choisi (bloc sans groupe), interrupteur
  *  « Fusionner » réglé à la main. */
@@ -28,7 +29,8 @@ export type BlockPlan = {
   ready: boolean;
 };
 
-const named = (t: ManagedTag) => ({ name: t.name, media: t.mediaCount });
+// Formes écrites (« nom##N » pour un nom en double, TAGM-28) : le cœur Rust retrouve le bon tag.
+const named = (t: ManagedTag) => ({ name: writtenName(t), media: t.mediaCount });
 
 export function planOf(block: SimilarBlock, state: BlockState, tagOf: (id: number) => ManagedTag | undefined): BlockPlan {
   const on = (t: ManagedTag) => !state.off.includes(t.id);
@@ -41,8 +43,8 @@ export function planOf(block: SimilarBlock, state: BlockState, tagOf: (id: numbe
     const chief = checked.find((t) => t.id === state.chief) ?? checked[0];
     const others = checked.filter((t) => t !== chief);
     return {
-      principal: { id: chief?.id ?? 0, name: chief?.name ?? "" },
-      names: others.map((t) => t.name),
+      principal: { id: chief?.id ?? 0, name: chief ? writtenName(chief) : "" },
+      names: others.map((t) => writtenName(t)),
       merged: others.map(named),
       merge: state.merge ?? false,
       apart: apart(block.tags),
@@ -57,7 +59,7 @@ export function planOf(block: SimilarBlock, state: BlockState, tagOf: (id: numbe
   const joined = others.flatMap((g) => [{ name: g.principalName, media: tagOf(g.principalId)?.mediaCount ?? 0 }, ...g.names.map((n) => ({ name: n.name, media: n.media }))]);
   return {
     principal: { id: group.principalId, name: group.principalName },
-    names: [...others.map((g) => g.principalName), ...fresh.map((t) => t.name)],
+    names: [...others.map((g) => g.principalName), ...fresh.map((t) => writtenName(t))],
     merged: [...joined, ...fresh.map(named)],
     merge: state.merge ?? fullyMerged(group),
     apart: apart(block.fresh),

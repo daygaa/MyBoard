@@ -35,6 +35,13 @@ Documents de référence :
   vers la dernière version de la fonction ; jamais dans un effet sans dépendances : React redessine pendant certains
   événements (`seeked`…) et un écouteur retiré pendant l'envoi n'est pas appelé (VIEW-72, D-085).
 
+- **Noms de tags en double** (TAGM-28, D-088, schéma 25) : un même nom peut exister dans plusieurs catégories ; dans
+  les champs, un nom en double s'écrit « nom##N » (N : numéro de doublon, colonne `tags.dup`). Le signe « ## » est
+  défini à UN SEUL endroit par côté, pour le retrouver et le changer facilement : `DUP_MARK` dans
+  `src-tauri/src/tag_ref.rs` (Rust) et `DUP_MARK` dans `src/lib/tagRef.ts` (interface). Pour le changer : modifier ces
+  deux constantes, rien d'autre (vérifier d'abord qu'aucun tag de la base ne contient le nouveau signe). Un tag se
+  retrouve par son `id`, ou par sa forme écrite (`tag_ref::named`, `writtenName`), jamais par son seul nom.
+
 **Bases communes à appliquer à tout nouvel élément** (principes GEN et CTX gardés `[~]` dans la SPEC) :
 - menus du clic droit maison (CTX-01, CTX-02, CTX-03, CTX-18) ; chaque nouvelle section reçoit ses menus à sa création,
   entrées pas encore disponibles grisées (CTX-16) ;

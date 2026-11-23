@@ -5,14 +5,17 @@
 // recherche en cours (SRCH-21). Un synonyme tapé (TAGM-15) donne la pastille de son tag principal.
 // Un tag déjà dans la recherche reste proposé normalement (le choisir prépare une nouvelle recherche,
 // SRCH-24) ; seul son bouton + (déjà inclus) ou − (déjà exclu) est grisé, avec une bulle (SRCH-29).
+// Nom en double (TAGM-28) : écrit « nom##N » ; écrit seul, la recherche n'est pas lancée, la liste s'ouvre sur ce mot
+// (Q77 C) ; un joker (« cha* ») vaut pour toutes les catégories.
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Search } from "lucide-react";
 
 import { SearchTerms } from "@/components/search/SearchTerms";
-import { TagInput } from "@/components/tags/TagInput";
+import { TagInput, type TagInputHandle } from "@/components/tags/TagInput";
 import { api } from "@/lib/api";
 import { useRoute } from "@/lib/router";
+import { writtenName } from "@/lib/tagRef";
 import { parseTerms, splitTerm } from "@/lib/tags";
 import { useSearch } from "@/stores/search";
 
@@ -24,13 +27,14 @@ function withMainTags(terms: string[]): Promise<string[]> {
       const { exclude, name, prefix } = splitTerm(term);
       if (prefix) return term;
       const found = await api.findTag(name).catch(() => null);
-      return found?.alias ? `${exclude ? "-" : ""}${found.name}` : term;
+      return found?.alias ? `${exclude ? "-" : ""}${writtenName(found)}` : term;
     }),
   );
 }
 
 export function SearchBox() {
   const [text, setText] = useState("");
+  const input = useRef<TagInputHandle | null>(null);
   const terms = useSearch((s) => s.terms);
   const addTerms = useSearch((s) => s.addTerms);
   const setTerms = useSearch((s) => s.setTerms);
@@ -53,10 +57,11 @@ export function SearchBox() {
           value={text}
           onChange={setText}
           onSubmit={submit}
-          onAddTerm={(tag, exclude) => addTerms([`${exclude ? "-" : ""}${tag.name}`])}
+          handle={input}
+          onAddTerm={(tag, exclude) => addTerms([`${exclude ? "-" : ""}${writtenName(tag)}`])}
           termTaken={(tag, exclude) => {
-            if (exclude) return terms.includes(`-${tag.name}`) ? "Ce tag est déjà exclu de cette recherche" : null;
-            return terms.includes(tag.name) ? "Ce tag est déjà inclus dans cette recherche" : null;
+            if (exclude) return terms.includes(`-${writtenName(tag)}`) ? "Ce tag est déjà exclu de cette recherche" : null;
+            return terms.includes(writtenName(tag)) ? "Ce tag est déjà inclus dans cette recherche" : null;
           }}
           placeholder="Ajouter un tag à la recherche…"
           className="h-[38px] flex-1"
@@ -64,7 +69,7 @@ export function SearchBox() {
         <button
           type="button"
           data-zone="barre-laterale.recherche.bouton"
-          onClick={() => submit(text)}
+          onClick={() => input.current?.submit()}
           aria-label="Rechercher"
           className="grid h-[38px] w-[38px] shrink-0 place-items-center rounded-lg bg-[#d9a94e] text-[#1a1408] transition hover:bg-[#e3b75f]"
         >

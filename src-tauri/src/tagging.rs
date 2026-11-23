@@ -11,6 +11,7 @@ use std::collections::{HashMap, HashSet};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
+use crate::tag_ref::{self, Named, named};
 use crate::tags::{DEFAULT_CATEGORY, NewTag, normalize};
 
 /// Tag à poser : son identifiant, et le nom fusionné tapé s'il y en a un (noté pour pouvoir défaire la
@@ -21,29 +22,54 @@ pub struct Target {
     pub name_id: Option<i64>,
 }
 
-/// Tag désigné par ce nom : un tag fusionné donne le principal de son groupe (le média est noté pour la
-/// défusion) ; sinon le tag de ce nom (un nom relié est un tag comme un autre).
-pub fn resolve(db: &Connection, raw: &str) -> rusqlite::Result<Option<Target>> {
-    let Some(name) = normalize(raw) else { return Ok(None) };
-    if let Some((id, _, principal)) = crate::groups::merged_name(db, &name)? {
-        return Ok(Some(Target { tag_id: principal, name_id: Some(id) }));
-    }
-    Ok(crate::groups::tag_named(db, &name)?.map(|tag_id| Target { tag_id, name_id: None }))
+/// Tag à poser pour le tag `id` : un tag fusionné donne le principal de son groupe (le média est noté pour la
+/// défusion) ; sinon lui-même (un nom relié est un tag comme un autre).
+pub fn target_of(db: &Connection, id: i64) -> rusqlite::Result<Target> {
+    let merged: Option<(i64, i64)> = db
+        .prepare_cached("SELECT n.id, g.principal_id FROM tag_group_names n JOIN tag_groups g ON g.id = n.group_id WHERE n.tag_id = ?1 AND n.merged = 1")?
+        .query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?;
+    Ok(match merged {
+        Some((name_id, principal)) => Target { tag_id: principal, name_id: Some(name_id) },
+        None => Target { tag_id: id, name_id: None },
+    })
 }
 
-/// Comme `resolve`, mais crée le tag s'il n'existe pas (TAGM-07). À appeler dans une transaction
-/// ouverte par l'appelant (D-005) ; `None` si le nom est vide après normalisation.
-pub fn resolve_or_create(db: &Connection, tag: &NewTag, now: i64) -> anyhow::Result<Option<Target>> {
-    if let Some(found) = resolve(db, &tag.name)? {
-        return Ok(Some(found));
+/// Tag désigné par ce nom écrit (« nom##N » pour un nom en double, TAGM-28) ; `None` s'il n'existe pas, si le nom
+/// est en double sans numéro, ou si le numéro n'existe pas : MyBoard ne choisit jamais à la place de l'utilisateur.
+pub fn resolve(db: &Connection, raw: &str) -> rusqlite::Result<Option<Target>> {
+    let Some(name) = normalize(raw) else { return Ok(None) };
+    match named(db, &name)? {
+        Named::One(id) => target_of(db, id).map(Some),
+        _ => Ok(None),
     }
+}
+
+/// Comme `resolve`, mais crée le tag s'il n'existe pas (TAGM-07), dans `category_id` (sinon la catégorie par
+/// défaut). À appeler dans une transaction ouverte par l'appelant (D-005) ; `None` si le nom est vide après
+/// normalisation. Avec une catégorie, le tag de ce nom dans cette catégorie est pris d'abord (catégorie gardée d'un
+/// tag : réserve DEL-05 ; pop-in de création) ; `create` (pop-in de création, TAGM-28) : sinon, le tag est créé dans
+/// sa catégorie même si son nom existe ailleurs. Erreur : nom en double sans numéro, numéro qui n'existe pas, nom
+/// avec le signe réservé (jamais de création pour « nom##N »).
+pub fn resolve_or_create(db: &Connection, tag: &NewTag, now: i64) -> anyhow::Result<Option<Target>> {
     let Some(name) = normalize(&tag.name) else { return Ok(None) };
+    if let Some(category) = tag.category_id
+        && !tag_ref::split(&name).marked
+        && let Some(id) = tag_ref::in_category(db, &name, category)?
+    {
+        return Ok(Some(target_of(db, id)?));
+    }
+    match named(db, &name)? {
+        Named::One(id) if !tag.create => return Ok(Some(target_of(db, id)?)),
+        Named::Several if !tag.create => anyhow::bail!("plusieurs tags s'appellent « \u{2063}{name}\u{2063} » : choisis-en un dans la liste"),
+        Named::BadNumber => anyhow::bail!("aucun tag « \u{2063}{name}\u{2063} »"),
+        _ => {}
+    }
     let category = match tag.category_id {
         Some(id) => id,
         None => db.query_row("SELECT id FROM tag_categories WHERE key = ?1", [DEFAULT_CATEGORY], |r| r.get(0))?,
     };
-    db.prepare_cached("INSERT INTO tags (name, category_id, created_at) VALUES (?1, ?2, ?3)")?.execute(params![name, category, now])?;
-    Ok(Some(Target { tag_id: db.last_insert_rowid(), name_id: None }))
+    Ok(Some(Target { tag_id: tag_ref::insert(db, &name, category, now)?, name_id: None }))
 }
 
 /// Une règle « enfant → parent ». `active` : allumée (D-047) et pas mise de côté par une fusion (lot R5) ; `merged` :

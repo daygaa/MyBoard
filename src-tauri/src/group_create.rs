@@ -76,7 +76,7 @@ pub fn create(db: &Connection, principal_tag: i64, names: &[String], merge_new: 
             Some(Ref::New(name)) => {
                 // Catégorie choisie dans la pop-in « Créer un nouveau tag » : le tag n'est créé qu'ici, avec le groupe.
                 let category_id = new_tags.iter().find(|t| normalize(&t.name).as_deref() == Some(name.as_str())).and_then(|t| t.category_id);
-                if let Some(t) = resolve_or_create(db, &NewTag { name, category_id }, now)? {
+                if let Some(t) = resolve_or_create(db, &NewTag { name, category_id, create: false }, now)? {
                     added.push(add_linked(db, group, t.tag_id, now)?);
                 }
             }

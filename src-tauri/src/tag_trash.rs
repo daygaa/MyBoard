@@ -188,10 +188,11 @@ pub async fn trash_list(state: State<'_, AppState>) -> Result<Vec<TrashTag>, Str
 
 /// Le tag de ce nom dans la corbeille (le plus récent), s'il y est : recréer ce nom propose de le restaurer.
 #[tauri::command]
-pub async fn trash_find(state: State<'_, AppState>, name: String) -> Result<Option<TrashTag>, String> {
+pub async fn trash_find(state: State<'_, AppState>, name: String, category: Option<i64>) -> Result<Option<TrashTag>, String> {
     let name = crate::tags::normalize(&name).unwrap_or(name);
     let db = state.db.lock().unwrap();
-    db.row(&format!("SELECT {COLUMNS} FROM tag_trash WHERE name = ?1 ORDER BY deleted_at DESC, id DESC LIMIT 1"), [name], row)
+    // Catégorie choisie (pop-in de création du gestionnaire) : la ligne de cette catégorie d'abord (TAGM-28).
+    db.row(&format!("SELECT {COLUMNS} FROM tag_trash WHERE name = ?1 ORDER BY category_id IS ?2 DESC, deleted_at DESC, id DESC LIMIT 1"), params![name, category], row)
         .optional()
         .map_err(|e| e.to_string())
 }

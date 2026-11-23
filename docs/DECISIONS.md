@@ -2254,6 +2254,32 @@ Décidé avant le codage (réponses Q104 à Q115 dans la note de TAGM-28) ; à c
 - Code de partage (TAGM-10) : nouvelle version qui cite la catégorie dans les groupes et les règles ; les anciennes
   versions restent lues ; comparaison par nom ET catégorie (Q106 A).
 
+Bâti à la livraison (v164) :
+- Migration 25 écrite en Rust (`db/schema_v25.rs` + `.sql`) : `VACUUM INTO` « <base>-avant-schema-25.db » (base déjà
+  existante seulement), `foreign_keys` et `legacy_alter_table` posés hors transaction, recopie, liens cassés vers
+  `tags` comptés avant / après (aucun de plus, sinon tout est annulé). Index `tags_name_dup (name, dup)` unique ;
+  l'index unique (name, category_id) sert l'autocomplétion. Mesuré sur `refonte` (13 167 tags) : 0,2 s.
+- `src-tauri/src/tag_ref.rs` (et `src/lib/tagRef.ts`) : `DUP_MARK`, découpage « nom##N », `named` (un / aucun /
+  plusieurs / numéro inexistant), `insert` (numéro = plus grand existant + 1), SQL `written_sql` / `dup_sql`. Les tags
+  envoyés à l'interface portent `dup` seulement s'ils partagent leur nom ; les listes qui citent un tag par son nom
+  (groupes, règles, aperçus, pop-ins) envoient la forme écrite ; `displayTag` n'affiche que le nom, `q()` garde la
+  forme écrite pour que `TagText` colore le bon tag.
+- `resolve_or_create` : avec une catégorie, le tag de ce nom dans cette catégorie d'abord ; `NewTag.create` (pop-ins
+  de création) crée même si le nom existe ailleurs ; nom en double sans numéro ou numéro inexistant : erreur, jamais
+  de création. Commande `tag_name_states` : les champs (`TagInput`, `PillField`, formulaires) ne valident rien tant
+  qu'un mot est « plusieurs » ou « numéro inexistant » ; les tags par défaut de l'Importer gardent ces mots seuls dans
+  le champ et prennent les autres.
+- Renommer : conflit seulement dans la même catégorie ; le tag renommé prend le numéro qui suit dans son nouveau nom.
+  Changer de catégorie : un tag dont le nom existe dans la catégorie choisie ne bouge pas et la pop-in « Créer un
+  synonyme ? » est proposée (`SynonymOfferHost`).
+- Corbeille : le journal garde la catégorie de chaque tag cité (`tag_categories`) et le numéro (`dup`) ; restauration
+  réunie seulement au tag de même nom ET même catégorie, numéro repris s'il est libre. Réserve DEL-05 : le tag de son
+  nom dans sa catégorie, sinon le seul de ce nom, sinon recréé dans sa catégorie. Code de partage
+  `MYBOARD-TAGS-3:` ; « déjà présent » comparé par « clé de catégorie:nom ».
+- Recherche : « nom##N » = ce tag seul ; un nom en double sans numéro venu d'une recherche lancée avant le doublon vaut
+  pour tous les tags de ce nom (l'interface ne l'envoie jamais elle-même). Tags proches : deux tags de même nom ne sont
+  jamais reliés entre eux.
+
 ## D-087 — Lecteur, 5e tour : son des passages abîmés, horloge du passage, raccourcis (lot R9, 22/11/2026)
 
 - Son d'un passage abîmé (`media/passage.rs`) : ffmpeg avec `-err_detect crccheck+bitstream+buffer+careful` (paquets

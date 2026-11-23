@@ -12,6 +12,7 @@ use crate::parents::{self, DeleteCheck, RuleCheck};
 use crate::rule_preview::{self, RuleChange};
 use crate::tag_delete::RuleName;
 use crate::tagging::resolve_or_create;
+use crate::tag_ref::written_sql;
 use crate::tags::NewTag;
 use crate::{AppState, db};
 
@@ -50,16 +51,24 @@ pub struct TagRules {
 }
 
 fn list(db: &Connection) -> rusqlite::Result<TagRules> {
-    // Une note passée au principal par une fusion compte encore pour la règle (lot R5).
-    let mut stmt = db.prepare(
+    // Une note passée au principal par une fusion compte encore pour la règle (lot R5). Noms écrits (« nom##N » pour
+    // un nom en double, TAGM-28).
+    let w = |a: &str| written_sql(a);
+    let mut stmt = db.prepare(&format!(
         "SELECT p.id, p.child_id, p.parent_id, p.enabled,
                 (SELECT COUNT(*) FROM tag_parent_media m WHERE m.rule_id = p.id AND (m.tag_id = p.parent_id OR m.moved_from = p.parent_id)),
-                p.created_at, c.name, t.name, cf.name, pf.name, a.name, ap.name
+                p.created_at, {}, {}, {}, {}, {}, {}
          FROM tag_parents p JOIN tags c ON c.id = p.child_id JOIN tags t ON t.id = p.parent_id
          LEFT JOIN tags cf ON cf.id = p.child_from LEFT JOIN tags pf ON pf.id = p.parent_from
          LEFT JOIN tag_group_names n ON n.merged = 1 AND n.id = (SELECT id FROM tag_group_names WHERE merged = 1 AND tag_id IN (p.child_id, p.parent_id) LIMIT 1)
          LEFT JOIN tags a ON a.id = n.tag_id LEFT JOIN tag_groups g ON g.id = n.group_id LEFT JOIN tags ap ON ap.id = g.principal_id",
-    )?;
+        w("c"),
+        w("t"),
+        w("cf"),
+        w("pf"),
+        w("a"),
+        w("ap")
+    ))?;
     let parents = stmt
         .query_map([], |r| {
             let aside = match (r.get::<_, Option<String>>(10)?, r.get::<_, Option<String>>(11)?) {
@@ -108,7 +117,11 @@ pub async fn list_tag_rules(state: State<'_, AppState>) -> Result<TagRules, Stri
 
 /// Noms des règles restées sur le principal à une défusion (elles feraient une boucle) : badge (réponse 5d du lot R5).
 fn names(db: &Connection, rules: Vec<i64>) -> anyhow::Result<Vec<RuleName>> {
-    let mut stmt = db.prepare("SELECT c.name, t.name FROM tag_parents p JOIN tags c ON c.id = p.child_id JOIN tags t ON t.id = p.parent_id WHERE p.id = ?1")?;
+    let mut stmt = db.prepare(&format!(
+        "SELECT {}, {} FROM tag_parents p JOIN tags c ON c.id = p.child_id JOIN tags t ON t.id = p.parent_id WHERE p.id = ?1",
+        written_sql("c"),
+        written_sql("t")
+    ))?;
     Ok(rules.into_iter().map(|id| stmt.query_row([id], |r| Ok(RuleName { child: r.get(0)?, parent: r.get(1)? }))).collect::<rusqlite::Result<_>>()?)
 }
 
@@ -271,12 +284,13 @@ pub async fn delete_parent(state: State<'_, AppState>, id: i64, remove: bool) ->
 }
 
 /// Tag tapé dans un champ de l'onglet qui n'existe pas encore : créé (sans média) avec la catégorie choisie
-/// dans la pop-in « Créer un nouveau tag ». Un nom fusionné donne son principal.
+/// dans la pop-in « Créer un nouveau tag ». Un nom fusionné de cette catégorie donne son principal ; un nom qui existe
+/// dans une autre catégorie seulement : nouveau tag (TAGM-28, Q105 A).
 #[tauri::command]
 pub async fn create_tag(state: State<'_, AppState>, name: String, category_id: i64) -> Result<i64, String> {
     let _hold = state.tag_jobs.hold(); // après le travail sur les tags en arrière-plan (TAGM-23)
     write(&state, |db, now| {
-        let target = resolve_or_create(db, &NewTag { name, category_id: Some(category_id) }, now)?;
+        let target = resolve_or_create(db, &NewTag { name, category_id: Some(category_id), create: true }, now)?;
         target.map(|t| t.tag_id).ok_or_else(|| anyhow::anyhow!("nom de tag vide"))
     })
 }

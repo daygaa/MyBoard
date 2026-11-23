@@ -11,6 +11,7 @@
 
 import { api, type Category, type MediaKind, type TagInfo } from "@/lib/api";
 import type { MenuEntry, MenuItem } from "@/lib/contextMenu";
+import { writtenName } from "@/lib/tagRef";
 import { splitTerm } from "@/lib/tags";
 import { setTagsCategory, setTagsHidden } from "@/lib/tagManager";
 import { useSearch } from "@/stores/search";
@@ -75,7 +76,7 @@ type Options = {
 /** Tag de la visionneuse, de la barre latérale ou du gestionnaire. */
 export function tagMenu(tag: TagInfo, categories: Category[], { removeFrom, renameInline }: Options = {}): MenuEntry[] {
   return [
-    copyTag(tag.name),
+    copyTag(writtenName(tag)),
     renameEntry(tag, renameInline),
     categoryEntry(tag, categories),
     ...(removeFrom ? [{ label: `Retirer de ${THIS_MEDIA[removeFrom.kind]}`, run: removeFrom.run }] : []),

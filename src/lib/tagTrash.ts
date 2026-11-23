@@ -10,9 +10,11 @@ import { ask, media, q } from "./tagRules";
 /** `absent` : le nom n'est pas dans la corbeille ; `restored` : restauré ; `declined` : « Non ». */
 export type TrashOffer = "absent" | "restored" | "declined";
 
-export async function offerRestore(name: string): Promise<TrashOffer> {
-  const found = await api.trashFind(name).catch(() => null);
-  if (!found) return "absent";
+/** `category` : catégorie déjà choisie (pop-in « Créer un tag » du gestionnaire) : seul un tag de la corbeille de ce nom
+ *  ET de cette catégorie est proposé (TAGM-28 : le même nom dans une autre catégorie est un autre tag). */
+export async function offerRestore(name: string, category: number | null = null): Promise<TrashOffer> {
+  const found = await api.trashFind(name, category).catch(() => null);
+  if (!found || (category !== null && found.categoryId !== category)) return "absent";
   const rules = `${formatNumber(found.rules)} ${plural(found.rules, "règle de parents", "règles de parents")}`;
   const synonyms = `${formatNumber(found.synonyms)} ${plural(found.synonyms, "synonyme")}`;
   const yes = await ask({

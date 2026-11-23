@@ -6,6 +6,7 @@ use rusqlite::{OptionalExtension, params, params_from_iter};
 use serde_json::{Map, Value};
 
 use super::{Cx, Found, Miss, sql};
+use crate::tag_ref::{Named, in_category, named};
 use crate::trash_journal::{Role, Table, role};
 use crate::db::Cached;
 
@@ -16,7 +17,15 @@ impl Cx<'_> {
         }
         let Some(name) = self.j.tags.get(&old) else { return Err(Miss::Drop) };
         let same: Option<i64> = self.db.row("SELECT id FROM tags WHERE id = ?1 AND name = ?2", params![old, name], |r| r.get(0)).optional().ok().flatten();
-        let by_name = || self.db.row("SELECT id FROM tags WHERE name = ?1", [name], |r| r.get(0)).optional().ok().flatten();
+        // Même nom dans plusieurs catégories (TAGM-28) : celui de sa catégorie ; journal d'avant le schéma 25 (sans
+        // catégorie) : le tag de ce nom seulement s'il est seul à le porter.
+        let by_name = || match self.j.tag_categories.get(&old) {
+            Some(&category) => in_category(self.db, name, category).ok().flatten(),
+            None => match named(self.db, name) {
+                Ok(Named::One(id)) => Some(id),
+                _ => None,
+            },
+        };
         match same.or_else(by_name) {
             Some(id) => Ok(id),
             None if self.trash.get(name).is_some_and(|&n| n > 0) => Err(Miss::Wait(name.clone())),

@@ -10,6 +10,7 @@ use tauri::State;
 
 use crate::library::ListQuery;
 use crate::tagging::{Tagger, resolve_or_create};
+use crate::tag_ref::written_sql;
 use crate::tags::{NewTag, TAG_COLUMNS, TagInfo, tag_from_row};
 use crate::{AppState, db};
 
@@ -107,7 +108,7 @@ pub async fn selection_tags(state: State<'_, AppState>, ids: Vec<i64>) -> Result
 }
 
 /// Tags posés sur TOUS les médias de la sélection : le champ « Ajouter des tags » ne les propose pas,
-/// les ajouter ne changerait rien (SRCH-29).
+/// les ajouter ne changerait rien (SRCH-29). Noms écrits (« nom##N » pour un nom en double, TAGM-28).
 #[tauri::command]
 pub async fn selection_common_tags(state: State<'_, AppState>, ids: Vec<i64>) -> Result<Vec<String>, String> {
     common_tags(&state.db.lock().unwrap(), &json(&ids)).map_err(|e| e.to_string())
@@ -115,10 +116,11 @@ pub async fn selection_common_tags(state: State<'_, AppState>, ids: Vec<i64>) ->
 
 fn common_tags(db: &Connection, ids: &str) -> rusqlite::Result<Vec<String>> {
     let mut stmt = db.prepare(&format!(
-        "SELECT t.name FROM tags t JOIN (
+        "SELECT {} FROM tags t JOIN (
            SELECT tag_id FROM media_tags WHERE media_id IN ({SELECTION}) GROUP BY tag_id
            HAVING COUNT(*) = (SELECT COUNT(*) FROM media WHERE id IN ({SELECTION}))
-         ) c ON c.tag_id = t.id"
+         ) c ON c.tag_id = t.id",
+        written_sql("t")
     ))?;
     let rows = stmt.query_map([ids], |r| r.get(0))?;
     rows.collect()

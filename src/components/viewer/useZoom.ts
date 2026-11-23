@@ -18,10 +18,26 @@ import { hasModalLayer } from "@/lib/escape";
 import { ZOOM_SHORTCUTS } from "@/lib/shortcuts";
 import { isTyping } from "./navigation";
 
-/** Zoom maximal ×4 (ZOOM-02). */
-export const MAX_ZOOM = 4;
+/** Zoom maximal ×8, soit 800 % (ZOOM-02 ; VIEW-71, Q109 A : images et vidéos). */
+export const MAX_ZOOM = 8;
 /** Molette : échelle + delta / 600 (ZOOM-03, valeur de wikifeet). */
 const WHEEL_DIVISOR = 600;
+/** Au-delà de 400 %, la molette va deux fois plus vite (VIEW-71, Q110 B : ~34 points par cran au lieu de ~17, 12
+ *  crans de 400 à 800 %). */
+const FAST_FROM = 4;
+
+/** Échelle après `delta` de molette : la partie au-delà de 400 % compte double, dans les deux sens. */
+function wheelScale(scale: number, delta: number): number {
+  const step = delta / WHEEL_DIVISOR;
+  if (step >= 0) {
+    if (scale >= FAST_FROM) return scale + 2 * step;
+    const slow = scale + step;
+    return slow <= FAST_FROM ? slow : FAST_FROM + 2 * (slow - FAST_FROM);
+  }
+  if (scale <= FAST_FROM) return scale + step;
+  const fast = scale + 2 * step;
+  return fast >= FAST_FROM ? fast : FAST_FROM + (fast - FAST_FROM) / 2;
+}
 /** Une encoche de molette en « lignes » vaut environ 33 pixels. */
 const LINE_HEIGHT = 33;
 /** Au-delà de 3 px de mouvement, c'est un glisser et non un clic (ZOOM-05). */
@@ -86,7 +102,7 @@ export function useZoom(
   const stage = useStageSize(stageRef);
   const minScale = fitScale(img, stage);
   const adapt = adaptScale(img, stage);
-  /** « Adapter » utile : plus grand que « ajusté » (petit média) et atteint à 400 % au plus (ZOOM-12). */
+  /** « Adapter » utile : plus grand que « ajusté » (petit média) et atteint à 800 % au plus (ZOOM-12, VIEW-71). */
   const canAdapt = adapt > minScale + EPS && adapt <= MAX_ZOOM + EPS;
   const [zoom, setZoom] = useState<Zoom>(FIT);
   const [animate, setAnimate] = useState(false);
@@ -145,7 +161,7 @@ export function useZoom(
       pending.frame = 0;
       const { view: v, img: i, minScale: min, adapt: a, canAdapt: can } = live.current;
       if (!i.w || !i.h) return;
-      let next = Math.max(min, Math.min(MAX_ZOOM, v.scale + pending.delta / WHEEL_DIVISOR));
+      let next = Math.max(min, Math.min(MAX_ZOOM, wheelScale(v.scale, pending.delta)));
       pending.delta = 0;
       // ZOOM-11 : le cran qui passe le niveau « Adapter » s'y arrête, en zoomant comme en dézoomant ; celui
       // qui s'en approche à 4 points ou moins y va directement (VIS.2.2 ; en s'en éloignant, rien : on peut

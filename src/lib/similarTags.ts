@@ -68,8 +68,9 @@ export function similarBlocks(tags: ManagedTag[], ignores: SimilarIgnore[], grou
       if (bucket) bucket.push(i);
       else buckets.set(key, [i]);
     });
+    // Même nom dans deux catégories (TAGM-28) : voulu, jamais signalé comme proche.
     for (const bucket of buckets.values()) {
-      bucket.forEach((i, x) => bucket.slice(x + 1).forEach((j) => !skip.has(pairKey(tags[i].id, tags[j].id)) && link(i, j)));
+      bucket.forEach((i, x) => bucket.slice(x + 1).forEach((j) => tags[i].name !== tags[j].name && !skip.has(pairKey(tags[i].id, tags[j].id)) && link(i, j)));
     }
   }
   /** Tags liés de proche en proche à `start`, sans sortir de `within` (s'il est donné). */

@@ -21,6 +21,7 @@ import { api, type Category, type MediaItem, type TagInfo } from "@/lib/api";
 import { openContextMenu, type MenuEntry } from "@/lib/contextMenu";
 import { formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { writtenName } from "@/lib/tagRef";
 import { displayTag, withDescription } from "@/lib/tags";
 import { useSearch } from "@/stores/search";
 
@@ -49,7 +50,7 @@ function TagRow({ tag, color, categories }: { tag: TagInfo; color: string; categ
     >
       <button
         type="button"
-        onClick={() => addTerms([tag.name])}
+        onClick={() => addTerms([writtenName(tag)])}
         aria-label={`Ajouter « ${label} » à la recherche`}
         title="Ajouter à la recherche"
         className="grid h-5 w-5 place-items-center rounded text-muted-foreground/70 transition hover:text-[#d9a94e]"
@@ -67,7 +68,7 @@ function TagRow({ tag, color, categories }: { tag: TagInfo; color: string; categ
       </button>
       <button
         type="button"
-        onClick={() => setTerms([tag.name])}
+        onClick={() => setTerms([writtenName(tag)])}
         title={withDescription(`Rechercher « ${label} »`, tag.description)}
         className="ml-1 min-w-0 flex-1 truncate text-left text-sm hover:underline"
         style={{ color }}

@@ -10,7 +10,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useCategories } from "@/hooks/useCategories";
 import { api } from "@/lib/api";
 import { TAG_MARK, keepQuoted, quote, whole } from "@/lib/keepWords";
-import { normalizeTag } from "@/lib/tags";
+import { displayTag, normalizeTag } from "@/lib/tags";
 
 /** Nom fusionné cité : gris plus clair que le texte des pop-ins (#8b8d96), pour ne pas s'y confondre (retour 32.1). */
 export const MERGED_CITED = "#b9bcc6";
@@ -31,7 +31,8 @@ function CitedTag({ inner }: { inner: string }) {
   const merged = tag.alias !== undefined && normalizeTag(tag.alias) !== normalizeTag(tag.name);
   return (
     <span data-zone="tag-cite" className="font-mono" style={{ color: merged ? MERGED_CITED : color(tag.categoryId) }}>
-      {whole(plain)}
+      {/* « nom##N » (nom en double, TAGM-28) a retrouvé le bon tag : seul le nom s'affiche, en couleur de sa catégorie. */}
+      {whole(displayTag(plain))}
     </span>
   );
 }

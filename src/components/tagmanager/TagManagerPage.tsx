@@ -29,6 +29,7 @@ import { api, type ManagedTag, type Renamed } from "@/lib/api";
 import { openContextMenu } from "@/lib/contextMenu";
 import { formatNumber, plural } from "@/lib/format";
 import { navigate, useTagTab, type TagTab } from "@/lib/router";
+import { writtenName } from "@/lib/tagRef";
 import { displayTag } from "@/lib/tags";
 import { hasEscapeLayer } from "@/lib/escape";
 import { SIMILAR } from "@/lib/historySteps";
@@ -132,7 +133,7 @@ function ManagerPage({ tab, store }: { tab: TagTab; store: StoreApi<TagsTabState
     if (result !== true) setMerging({ source: tag, existing: result });
     return true;
   }, []);
-  const onSearch = useCallback((tag: ManagedTag) => searchInLibrary([tag.name]), []);
+  const onSearch = useCallback((tag: ManagedTag) => searchInLibrary([writtenName(tag)]), []);
   const onDelete = useCallback((tag: ManagedTag) => setDeleting([tag]), []);
   const onMenu = useCallback(
     (e: React.MouseEvent, tag: ManagedTag) => openContextMenu(e, () => tagMenu(tag, categories, { renameInline: () => setEditing(tag.id) })),
@@ -281,7 +282,7 @@ function ManagerPage({ tab, store }: { tab: TagTab; store: StoreApi<TagsTabState
             initial={similar}
             onSearch={(tag, snapshot) => {
               window.history.replaceState({ ...window.history.state, [SIMILAR]: snapshot }, "");
-              searchInLibrary([tag.name]);
+              searchInLibrary([writtenName(tag)]);
             }}
             onClose={() => {
               // Fermée : l'étape ne la rouvrira plus.

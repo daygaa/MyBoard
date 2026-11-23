@@ -42,6 +42,8 @@ function zoomEntry(zoom: ZoomControls | null): MenuEntry {
       step("150 %", 1.5),
       step("200 %", 2),
       step("400 %", 4),
+      // VIEW-71, Q111 A : jusqu'à 800 %.
+      step("800 %", 8),
     ],
   };
 }

@@ -12,9 +12,9 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use crate::group_create::absorb;
-use crate::groups::{self, add_linked, group_of_tag, principal, tag_named};
-use crate::tag_import::ImportedGroup;
-use crate::tags::normalize;
+use crate::groups::{self, add_linked, group_of_tag, principal};
+use crate::tag_import::{ImportedGroup, Refs};
+use crate::tag_ref::written_of;
 
 /// Un nom d'une ligne de l'aperçu, avec son état de fusion après l'import.
 #[derive(Debug, Serialize)]
@@ -72,12 +72,9 @@ pub struct Outcome {
     pub skipped: usize,
 }
 
-fn tag_of(db: &Connection, name: &str) -> rusqlite::Result<Option<i64>> {
-    normalize(name).map(|n| tag_named(db, &n)).transpose().map(Option::flatten)
-}
-
+/// Forme écrite du tag (« nom##N » pour un nom en double, TAGM-28) : l'aperçu la cite, en couleur de sa catégorie.
 fn name_of(db: &Connection, tag: i64) -> rusqlite::Result<String> {
-    db.query_row("SELECT name FROM tags WHERE id = ?1", [tag], |r| r.get(0))
+    Ok(written_of(db, tag)?.unwrap_or_default())
 }
 
 /// Noms d'un groupe : (ligne, tag, fusionné).
@@ -116,15 +113,15 @@ fn largest(db: &Connection, groups: &[i64]) -> rusqlite::Result<i64> {
     Ok(best.0)
 }
 
-pub fn import(db: &Connection, item: &ImportedGroup, created: &HashSet<i64>, merge_existing: bool, now: i64, out: &mut Outcome) -> anyhow::Result<()> {
-    // Les tags du groupe du code, le principal d'abord, avec leur fusion dans le code.
-    let Some(p) = tag_of(db, &item.principal)? else {
+pub fn import(db: &Connection, item: &ImportedGroup, refs: &Refs, created: &HashSet<i64>, merge_existing: bool, now: i64, out: &mut Outcome) -> anyhow::Result<()> {
+    // Les tags du groupe du code, le principal d'abord, avec leur fusion dans le code (nom ET catégorie, TAGM-28).
+    let Some(p) = refs.tag(db, &item.principal, item.principal_category.as_deref())? else {
         out.skipped += item.names.len();
         return Ok(());
     };
     let mut members = vec![(p, false)];
     for n in &item.names {
-        match tag_of(db, &n.name)? {
+        match refs.tag(db, &n.name, n.category.as_deref())? {
             Some(t) if !members.iter().any(|(m, _)| *m == t) => members.push((t, n.merged)),
             Some(_) => {}
             None => out.skipped += 1,

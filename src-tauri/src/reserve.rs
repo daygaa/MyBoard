@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 
 use crate::import::undo::Reserved;
-use crate::tagging::{Tagger, resolve, resolve_or_create};
+use crate::tagging::{Tagger, Target, resolve, resolve_or_create};
 use crate::tags::NewTag;
 use crate::{AppState, db};
 
@@ -167,7 +167,7 @@ pub fn candidates(conn: &Connection, media_ids: &[i64]) -> rusqlite::Result<Vec<
 /// défusionné → lui-même ; supprimé entre-temps → le principal gardé.
 fn shown(db: &Connection, tag: KeptTag) -> rusqlite::Result<ShownTag> {
     let Some(merged) = tag.merged else { return Ok(ShownTag { name: tag.name, category: tag.category, alias: None }) };
-    Ok(match resolve(db, &tag.name)? {
+    Ok(match kept(db, &tag.name, tag.category)? {
         Some(t) if t.name_id.is_some() => {
             let (name, category) = db.query_row("SELECT name, category_id FROM tags WHERE id = ?1", [t.tag_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
             ShownTag { name, category, alias: Some(tag.name) }
@@ -175,6 +175,27 @@ fn shown(db: &Connection, tag: KeptTag) -> rusqlite::Result<ShownTag> {
         Some(_) => ShownTag { name: tag.name, category: tag.category, alias: None },
         None => ShownTag { name: merged.principal, category: merged.category, alias: None },
     })
+}
+
+/// Tag gardé tel qu'il est aujourd'hui : celui de son nom dans sa catégorie d'abord (même nom dans plusieurs
+/// catégories, TAGM-28), sinon celui que désigne son nom seul.
+fn kept(db: &Connection, name: &str, category: i64) -> rusqlite::Result<Option<Target>> {
+    match crate::tag_ref::in_category(db, name, category)? {
+        Some(id) => crate::tagging::target_of(db, id).map(Some),
+        None => resolve(db, name),
+    }
+}
+
+/// Tag gardé, à poser : celui de son nom dans sa catégorie, sinon le seul tag de ce nom (catégorie changée depuis),
+/// sinon recréé dans sa catégorie (aucun tag de ce nom, ou plusieurs mais aucun dans la sienne : TAGM-28).
+fn kept_or_create(tx: &Connection, name: &str, category: Option<i64>, now: i64) -> anyhow::Result<Option<Target>> {
+    if let Some(c) = category
+        && let Some(id) = crate::tag_ref::in_category(tx, name, c)?
+    {
+        return Ok(Some(crate::tagging::target_of(tx, id)?));
+    }
+    let create = crate::tag_ref::named(tx, name)? == crate::tag_ref::Named::Several;
+    resolve_or_create(tx, &NewTag { name: name.to_string(), category_id: category, create }, now)
 }
 
 /// Catégorie gardée, ou la catégorie par défaut si elle a disparu entre-temps.
@@ -191,13 +212,13 @@ fn restore_one(tx: &Connection, media_id: i64, now: i64) -> anyhow::Result<()> {
     let (plain, merged): (Vec<KeptTag>, Vec<KeptTag>) = parse::<KeptTag>(&tags).into_iter().partition(|t| t.merged.is_none());
     for tag in plain {
         // Synonymes et parents suivis comme pour tout ajout (TAGM-15, TAGM-16).
-        if let Some(target) = resolve_or_create(tx, &NewTag { name: tag.name, category_id: category(tx, tag.category)? }, now)? {
+        if let Some(target) = kept_or_create(tx, &tag.name, category(tx, tag.category)?, now)? {
             tagger.attach(tx, media_id, target)?;
         }
     }
     for tag in merged {
         let Some(m) = tag.merged else { continue };
-        match resolve(tx, &tag.name)? {
+        match kept(tx, &tag.name, tag.category)? {
             Some(target) => {
                 tagger.attach(tx, media_id, target)?;
                 // Fusion toujours active : la note de la défusion reprend ce que le média avait avant (et non « déjà
@@ -207,7 +228,7 @@ fn restore_one(tx: &Connection, media_id: i64, now: i64) -> anyhow::Result<()> {
                 }
             }
             None => {
-                if let Some(target) = resolve_or_create(tx, &NewTag { name: m.principal, category_id: category(tx, m.category)? }, now)? {
+                if let Some(target) = kept_or_create(tx, &m.principal, category(tx, m.category)?, now)? {
                     tagger.attach(tx, media_id, target)?;
                 }
             }

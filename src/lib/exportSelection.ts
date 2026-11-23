@@ -33,7 +33,8 @@ function reach(start: number[], next: (id: number) => number[]): Set<number> {
   return seen;
 }
 
-export function exportSelection(selected: ManagedTag[], tagOf: (id: number) => ManagedTag | undefined, rules: RulesIndex, options: ExportOptions): ExportSelection {
+/** `keyOf` : clé de la catégorie d'un tag (le code cite chaque tag par son nom ET sa catégorie, TAGM-28). */
+export function exportSelection(selected: ManagedTag[], tagOf: (id: number) => ManagedTag | undefined, rules: RulesIndex, options: ExportOptions, keyOf: (categoryId: number) => string): ExportSelection {
   const fullGroups = options.groups && options.fullGroups;
   const wholeChains = options.parents && options.wholeChains;
   const ids = new Set(exportable(selected, options.hidden).map((t) => t.id));
@@ -56,23 +57,28 @@ export function exportSelection(selected: ManagedTag[], tagOf: (id: number) => M
   if (!options.hidden) for (const id of ids) if (tagOf(id)?.hidden) ids.delete(id);
   const tags = [...ids].map(tagOf).filter((t): t is ManagedTag => t !== undefined);
   const name = (id: number) => tagOf(id)?.name;
+  const cat = (id: number) => {
+    const t = tagOf(id);
+    return t ? keyOf(t.categoryId) : undefined;
+  };
   const groups: SharedGroup[] = [];
   if (options.groups) {
     for (const g of rules.groups) {
       const names = g.names.filter((n) => ids.has(n.tagId));
       if (ids.has(g.principalId)) {
-        if (names.length > 0) groups.push({ principal: g.principalName, names: names.map((n) => ({ name: n.name, merged: n.merged })) });
+        if (names.length > 0)
+          groups.push({ principal: name(g.principalId) ?? g.principalName, principalCategory: cat(g.principalId), names: names.map((n) => ({ name: name(n.tagId) ?? n.name, category: cat(n.tagId), merged: n.merged })) });
         continue;
       }
       if (names.length < 2) continue;
       // Sans son tag principal : le plus utilisé des tags exportés le devient, sans fusion (une fusion dit « fusionné
       // dans ce principal » ; réponse 1 du 04/11).
-      const ranked = names.map((n) => ({ name: n.name, media: tagOf(n.tagId)?.mediaCount ?? 0 })).sort((a, b) => b.media - a.media || a.name.localeCompare(b.name));
-      groups.push({ principal: ranked[0].name, names: ranked.slice(1).map((n) => ({ name: n.name, merged: false })) });
+      const ranked = names.map((n) => ({ name: name(n.tagId) ?? n.name, category: cat(n.tagId), media: tagOf(n.tagId)?.mediaCount ?? 0 })).sort((a, b) => b.media - a.media || a.name.localeCompare(b.name));
+      groups.push({ principal: ranked[0].name, principalCategory: ranked[0].category, names: ranked.slice(1).map((n) => ({ name: n.name, category: n.category, merged: false })) });
     }
   }
   const parents: SharedRule[] = options.parents
-    ? rules.parents.filter((r) => ids.has(r.childId) && ids.has(r.parentId)).map((r) => ({ child: name(r.childId) ?? r.childName, parent: name(r.parentId) ?? r.parentName, enabled: r.enabled }))
+    ? rules.parents.filter((r) => ids.has(r.childId) && ids.has(r.parentId)).map((r) => ({ child: name(r.childId) ?? r.childName, childCategory: cat(r.childId), parent: name(r.parentId) ?? r.parentName, parentCategory: cat(r.parentId), enabled: r.enabled }))
     : [];
   return { tags, groups, parents };
 }

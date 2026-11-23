@@ -88,7 +88,7 @@ pub fn preview(
     let merged_before = merged(&tx)?;
     action(&tx)?;
     let after = snapshot(&tx)?;
-    let name = |id: i64| tx.query_row("SELECT name FROM tags WHERE id = ?1", [id], |r| r.get::<_, String>(0));
+    let name = |id: i64| tx.query_row(&format!("SELECT {} FROM tags t WHERE id = ?1", crate::tag_ref::written_sql("t")), [id], |r| r.get::<_, String>(0));
     let mut changes = Vec::new();
     let mut ids: Vec<&i64> = after.keys().collect();
     ids.sort();
@@ -150,7 +150,7 @@ fn principal_rules(db: &Connection, before: &HashSet<(i64, i64)>) -> rusqlite::R
     for (tag, p) in merged(db)?.difference(before) {
         fresh.entry(*p).or_default().push(*tag);
     }
-    let name = |id: i64| db.query_row("SELECT name FROM tags WHERE id = ?1", [id], |r| r.get::<_, String>(0));
+    let name = |id: i64| db.query_row(&format!("SELECT {} FROM tags t WHERE id = ?1", crate::tag_ref::written_sql("t")), [id], |r| r.get::<_, String>(0));
     let mut out = Vec::new();
     for (p, tags) in fresh {
         let rules = db

@@ -25,7 +25,7 @@ const ALL: &[&str] = &["INSERT", "UPDATE", "DELETE"];
 /// Dans l'ordre où la restauration les remet (une table avant celles qui la désignent). `tags` : seules ses
 /// suppressions comptent (son compteur de médias suit les déclencheurs de la base).
 pub const TABLES: &[Table] = &[
-    Table { name: "tags", cols: &["id", "name", "category_id", "hidden", "created_at", "description"], key: &["id"], ops: &["DELETE"] },
+    Table { name: "tags", cols: &["id", "name", "category_id", "hidden", "created_at", "description", "dup"], key: &["id"], ops: &["DELETE"] },
     Table { name: "tag_groups", cols: &["id", "principal_id", "created_at"], key: &["id"], ops: ALL },
     Table {
         name: "tag_group_names",
@@ -90,6 +90,10 @@ pub struct Journal {
     /// Tag → son nom.
     #[serde(default)]
     pub tags: HashMap<i64, String>,
+    /// Tag → sa catégorie (TAGM-28 : un même nom peut exister dans plusieurs catégories) ; absente des journaux
+    /// d'avant le schéma 25.
+    #[serde(default)]
+    pub tag_categories: HashMap<i64, i64>,
     /// Média → son empreinte.
     #[serde(default)]
     pub media: HashMap<i64, String>,
@@ -228,6 +232,9 @@ fn landmarks(db: &Connection, j: &mut Journal) -> rusqlite::Result<()> {
             "tags" => {
                 if let (Some(id), Some(name)) = (int(b, "id"), b.get("name").and_then(Value::as_str)) {
                     j.tags.insert(id, name.to_string());
+                    if let Some(category) = int(b, "category_id") {
+                        j.tag_categories.insert(id, category);
+                    }
                 }
             }
             "tag_groups" => {
@@ -278,9 +285,10 @@ fn landmarks(db: &Connection, j: &mut Journal) -> rusqlite::Result<()> {
     tags.extend(j.rules.values().flat_map(|&(c, p)| [c, p]));
     for t in tags {
         if !j.tags.contains_key(&t)
-            && let Some(name) = db.row("SELECT name FROM tags WHERE id = ?1", [t], |r| r.get::<_, String>(0)).optional()?
+            && let Some((name, category)) = db.row("SELECT name, category_id FROM tags WHERE id = ?1", [t], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))).optional()?
         {
             j.tags.insert(t, name);
+            j.tag_categories.insert(t, category);
         }
     }
     for m in media {

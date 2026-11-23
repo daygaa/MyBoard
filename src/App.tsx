@@ -18,6 +18,7 @@ import { LibraryPage } from "@/components/library/LibraryPage";
 import { MissingDialog } from "@/components/library/MissingDialog";
 import { OfflineBanner } from "@/components/library/OfflineBanner";
 import { RuleAskHost } from "@/components/tagmanager/RuleAskHost";
+import { SynonymOfferHost } from "@/components/tags/SynonymOfferHost";
 import { TagManagerPage } from "@/components/tagmanager/TagManagerPage";
 import { ContextMenuHost } from "@/components/ui/context-menu";
 import { ErrorDialog } from "@/components/viewer/ErrorDialog";
@@ -67,6 +68,7 @@ export function App() {
       <ErrorDialog />
       {/* Pop-ins des synonymes et des règles : aussi pour « Renommer… » depuis un menu du clic droit (lot R6-1). */}
       <RuleAskHost />
+      <SynonymOfferHost />
       <DeleteFailedDialog />
       <ImportReport />
       <RestoreDialog />

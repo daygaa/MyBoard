@@ -13,6 +13,7 @@ use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use serde_json::{Map, Value};
 
 use crate::parents::reaches;
+use crate::tag_ref::{in_category, next_dup};
 use crate::tags::DEFAULT_CATEGORY;
 use crate::trash_journal::{Change, Journal, TABLES, Table};
 use crate::db::Cached;
@@ -71,23 +72,29 @@ impl Cx<'_> {
         }
     }
 
-    /// Tag supprimé : recréé avec ses réglages, ou réuni au tag qui porte maintenant son nom (réponse 3).
+    /// Tag supprimé : recréé dans sa catégorie avec ses réglages, ou réuni au tag qui porte maintenant son nom dans
+    /// cette catégorie (réponse 3 ; TAGM-28 : le même nom dans une autre catégorie est un autre tag). Il reprend son
+    /// numéro de doublon s'il est libre (Q115 A), sinon le numéro qui suit le plus grand de son nom.
     fn revive(&mut self, before: &Map<String, Value>) -> rusqlite::Result<()> {
         let (Some(old), Some(name)) = (int(before, "id"), before.get("name").and_then(Value::as_str)) else { return Ok(()) };
-        if let Some(id) = self.db.row("SELECT id FROM tags WHERE name = ?1", [name], |r| r.get(0)).optional()? {
-            self.found.insert(("tags", old), id);
-            return Ok(());
-        }
         let category: Option<i64> = self.db.row("SELECT id FROM tag_categories WHERE id = ?1", [int(before, "category_id")], |r| r.get(0)).optional()?;
         let category = match category {
             Some(c) => c,
             None => self.db.row("SELECT id FROM tag_categories WHERE key = ?1", [DEFAULT_CATEGORY], |r| r.get(0))?,
         };
+        if let Some(id) = in_category(self.db, name, category)? {
+            self.found.insert(("tags", old), id);
+            return Ok(());
+        }
         let free: bool = self.db.row("SELECT NOT EXISTS (SELECT 1 FROM tags WHERE id = ?1)", [old], |r| r.get(0))?;
+        let dup = match int(before, "dup") {
+            Some(d) if self.db.row("SELECT NOT EXISTS (SELECT 1 FROM tags WHERE name = ?1 AND dup = ?2)", params![name, d], |r| r.get::<_, bool>(0))? => d,
+            _ => next_dup(self.db, name, None)?,
+        };
         let get = |c: &str| before.get(c).map(sql).unwrap_or(Sql::Null);
         self.db.execute(
-            "INSERT INTO tags (id, name, category_id, hidden, created_at, description) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![if free { Sql::Integer(old) } else { Sql::Null }, name, category, get("hidden"), get("created_at"), get("description")],
+            "INSERT INTO tags (id, name, category_id, hidden, created_at, description, dup) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![if free { Sql::Integer(old) } else { Sql::Null }, name, category, get("hidden"), get("created_at"), get("description"), dup],
         )?;
         self.found.insert(("tags", old), self.db.last_insert_rowid());
         Ok(())
@@ -225,6 +232,7 @@ pub fn restore(db: &Connection, j: &Journal, trash: &TrashNames) -> rusqlite::Re
         .map(|(name, changes)| (name, Journal {
                     changes,
                     tags: j.tags.clone(),
+                    tag_categories: j.tag_categories.clone(),
                     media: j.media.clone(),
                     groups: j.groups.clone(),
                     groups_at: j.groups_at.clone(),

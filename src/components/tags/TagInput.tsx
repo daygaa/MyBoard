@@ -12,17 +12,46 @@
 // Tags déjà là (SRCH-29) : grisés avec leur bulle (`taken`) ; dans la recherche, seulement les autres mots
 // déjà tapés dans le champ (choisir un tag de la recherche en cours prépare une nouvelle recherche, SRCH-24),
 // et ses boutons + / − sont grisés quand ils ne changeraient rien (`termTaken`).
+// Noms en double (TAGM-28) : une suggestion s'écrit « nom##N » s'il partage son nom ; Entrée (ou le bouton du champ,
+// `handle.submit`) ne valide rien tant qu'un mot est un nom en double écrit seul ou un numéro qui n'existe pas : le
+// curseur va sur ce mot, la liste s'ouvre pour choisir (Q77 C, Q78 A, Q108 A, Q115 A). Tab puis Entrée prend la
+// suggestion qui a le focus.
 
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 
-import type { TagInfo } from "@/lib/api";
+import { api, type TagInfo } from "@/lib/api";
 import { useEscape } from "@/lib/escape";
+import { writtenAlias, writtenName } from "@/lib/tagRef";
 import { normalizeTag, parseTerms, splitTerm, wordAt } from "@/lib/tags";
 import { cn } from "@/lib/utils";
 import { moveHighlight, SuggestionList, useTagSuggestions, type Dropdown, type Taken, type TermTaken } from "./TagSuggestions";
 
 /** Bulle d'un tag déjà tapé dans le champ (recherche, barre de la sélection). */
 export const IN_FIELD = "Ce tag est déjà inclus dans le champ textuel";
+
+/** Validation du champ par un bouton à côté (visionneuse, recherche) : même vérification qu'Entrée. */
+export type TagInputHandle = { submit: () => void };
+
+/** Mots du champ qui désignent un tag (sans « - » ni joker « * ») et leur place ; sans `search`, tout le texte. */
+export function namesIn(value: string, search: boolean): { name: string; end: number }[] {
+  if (!search) {
+    const name = normalizeTag(value);
+    return name ? [{ name, end: value.length }] : [];
+  }
+  const out: { name: string; end: number }[] = [];
+  for (const m of value.matchAll(/\S+/g)) {
+    const name = normalizeTag(m[0]);
+    if (name && !m[0].endsWith("*")) out.push({ name, end: m.index + m[0].length });
+  }
+  return out;
+}
+
+/** Mots qui ne désignent pas un tag sans choix (nom en double écrit seul, numéro qui n'existe pas). */
+export async function unclearWords(words: { name: string; end: number }[]): Promise<{ name: string; end: number }[]> {
+  if (words.length === 0) return [];
+  const states = await api.tagNameStates(words.map((w) => w.name)).catch(() => null);
+  return states ? words.filter((_, i) => states[i] === "several" || states[i] === "bad") : [];
+}
 
 type Props = {
   value: string;
@@ -51,6 +80,8 @@ type Props = {
   taken?: Taken;
   /** Recherche : boutons + / − sans effet (tag déjà inclus ou déjà exclu). */
   termTaken?: TermTaken;
+  /** Validation par un bouton à côté du champ (TAGM-28 : même vérification qu'Entrée). */
+  handle?: RefObject<TagInputHandle | null>;
 };
 
 export function TagInput({
@@ -68,6 +99,7 @@ export function TagInput({
   source,
   taken,
   termTaken,
+  handle,
 }: Props) {
   const [focused, setFocused] = useState(false);
   const [highlight, setHighlight] = useState(-1);
@@ -84,11 +116,12 @@ export function TagInput({
   const text = normalizeTag(typed);
 
   const suggestions = useTagSuggestions(text, source);
-  /** Nom écrit dans le champ pour une suggestion (`multi` : le nom fusionné lui-même, D-047). */
-  const written = (tag: TagInfo) => (multi ? (tag.alias ?? tag.name) : tag.name);
+  /** Nom écrit dans le champ pour une suggestion (`multi` : le nom fusionné lui-même, D-047) ; « nom##N » pour un nom
+   *  en double (TAGM-28). */
+  const written = (tag: TagInfo) => (multi ? (writtenAlias(tag) ?? writtenName(tag)) : writtenName(tag));
   // Recherche : les autres mots du champ comptent comme déjà là.
   const others = search ? parseTerms(value.slice(0, word.start) + " " + value.slice(word.end)).map((t) => splitTerm(t).name) : [];
-  const takenHere: Taken = (tag) => (others.includes(tag.name) || others.includes(written(tag)) ? IN_FIELD : (taken?.(tag) ?? null));
+  const takenHere: Taken = (tag) => (others.includes(writtenName(tag)) || others.includes(written(tag)) ? IN_FIELD : (taken?.(tag) ?? null));
   const open = focused && text.length > 0 && suggestions.length > 0;
   // Échap ferme d'abord les suggestions, sans fermer la visionneuse derrière ; les boutons 4 / 5 et
   // les flèches de la barre de titre les ignorent (NAV-07).
@@ -134,13 +167,32 @@ export function TagInput({
     setHighlight(-1);
   };
 
+  /** Validation (Entrée sans suggestion choisie, bouton du champ) : un mot à choisir arrête tout, le curseur y va et la
+   *  liste s'ouvre sur lui (TAGM-28). `multi` (tags par défaut de l'Importer) : les autres mots partent, les mots à
+   *  choisir restent seuls dans le champ, la liste ouverte sur le premier. */
+  const validate = async () => {
+    if (!value.trim()) return;
+    const unclear = await unclearWords(namesIn(value, search));
+    if (unclear.length === 0) return onSubmit(value);
+    field.current?.focus();
+    setFocused(true);
+    setHighlight(-1);
+    if (!multi) return rewrite(value, unclear[0].end);
+    const left = new Set(unclear.map((w) => w.name));
+    const clear = value.split(/\s+/).filter((w) => w && !left.has(normalizeTag(w)));
+    if (clear.length > 0) onSubmit(clear.join(" "));
+    const rest = [...left].join(" ");
+    rewrite(rest, unclear[0].name.length);
+  };
+  useImperativeHandle(handle, () => ({ submit: () => void validate() }));
+
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (open && moveHighlight(e, suggestions, dropdown, setHighlight, takenHere)) return;
     if (e.key === "Enter") {
       e.preventDefault();
       const chosen = open && highlight >= 0 ? suggestions[highlight] : undefined;
       if (chosen) pick(chosen);
-      else if (value.trim()) onSubmit(value);
+      else void validate();
       setHighlight(-1);
     }
   };

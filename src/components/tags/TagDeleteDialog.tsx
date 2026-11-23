@@ -20,6 +20,7 @@ import { deleteTags } from "@/lib/tagManager";
 import { copyPlain } from "@/lib/keepWords";
 import { tagNode, TagText } from "./TagText";
 import { media, q } from "@/lib/tagRules";
+import { writtenName } from "@/lib/tagRef";
 
 type Props = { tags: Pick<TagInfo, "id" | "name" | "mediaCount">[]; onCancel: () => void; onDone: () => void };
 
@@ -160,7 +161,7 @@ export function TagDeleteDialog({ tags, onCancel, onDone }: Props) {
     <ConfirmDialog
       zone="tag-suppression"
       danger
-      title={one ? `Supprimer ${q(one.name)} ?` : `Supprimer ces ${formatNumber(tags.length)} tags ?`}
+      title={one ? `Supprimer ${q(writtenName(one))} ?` : `Supprimer ces ${formatNumber(tags.length)} tags ?`}
       message={
         // Les synonymes (texte et cases) au-dessus du trait ; les règles de parents dessous.
         <div onCopy={copyPlain} className="[overflow-wrap:break-word]">

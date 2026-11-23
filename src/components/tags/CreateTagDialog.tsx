@@ -6,6 +6,8 @@
 // dans la pop-in ; un nom déjà pris est refusé (« Créer » grisé, raison sous le champ). Un nom qui est dans la corbeille
 // des tags (TAGM-19) : « Voulez-vous restaurer … ? » d'abord (à l'ouverture, ou à « Créer » quand le nom se tape dans la
 // pop-in) ; « Oui » le restaure et la suite se fait avec lui, « Non » crée un nouveau tag.
+// Même nom dans une autre catégorie (TAGM-28) : `refusal` renvoie un avis (`notice`), « Créer » reste actif ; un refus
+// (texte) grise « Créer ». La corbeille n'est alors consultée que pour la catégorie choisie.
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Plus } from "lucide-react";
@@ -25,9 +27,10 @@ type Props = {
   name: string | null;
   onCancel: () => void;
   onCreate: (categoryId: number, name: string) => void;
-  /** Nom tapé dans la pop-in (`name` = sa valeur de départ) : raison d'un refus (nom déjà pris), `null`
-   *  si le nom (normalisé) est libre. */
-  refusal?: (name: string) => string | null;
+  /** Nom tapé dans la pop-in (`name` = sa valeur de départ), pour la catégorie choisie : raison d'un refus (nom déjà pris
+   *  dans cette catégorie…), avis qui laisse créer (`notice` : le nom existe dans une autre catégorie), `null` si le nom
+   *  (normalisé) est libre. */
+  refusal?: (name: string, category: number | null) => string | { notice: string } | null;
   /** Nom restauré depuis la corbeille (TAGM-19) ; sans cette fonction, `onCreate` suit (le tag existe alors, avec
    *  sa catégorie d'origine : la suite le reprend). */
   onRestored?: (name: string) => void;
@@ -43,7 +46,9 @@ export function CreateTagDialog({ name, onCancel, onCreate, refusal, onRestored 
   const category = chosen ?? fallback;
   const [typed, setTyped] = useState<string | null>(null);
   const final = refusal ? normalizeTag(typed ?? name ?? "") : (name ?? "");
-  const refused = refusal && final ? refusal(final) : null;
+  const verdict = refusal && final ? refusal(final, category) : null;
+  const refused = typeof verdict === "string" ? verdict : null;
+  const notice = verdict !== null && typeof verdict === "object" ? verdict.notice : null;
   const descriptionRef = useRef<HTMLParagraphElement>(null);
   const [lift, setLift] = useState(0);
   // Avec un nom court, la phrase tient sur 2 lignes : chaque ligne de plus fait remonter la pop-in
@@ -80,7 +85,7 @@ export function CreateTagDialog({ name, onCancel, onCreate, refusal, onRestored 
     };
     // Nom tapé dans la pop-in : la corbeille est consultée à « Créer ».
     if (refusal) {
-      void offerRestore(final).then((offer) => {
+      void offerRestore(final, category).then((offer) => {
         finish();
         if (offer === "restored") restored(final);
         else onCreate(category, final);
@@ -155,6 +160,11 @@ export function CreateTagDialog({ name, onCancel, onCreate, refusal, onRestored 
             className="h-[38px] w-full rounded-lg border border-border bg-background px-3 font-mono text-sm text-foreground outline-none placeholder:font-sans placeholder:text-muted-foreground/60 focus:border-[#d9a94e]/60"
           />
           {refused && <p className="mt-1.5 text-xs text-rose-300">{refused}</p>}
+          {notice && (
+            <p data-zone="creation-tag.avis" className="mt-1.5 text-xs text-[#d9a94e]">
+              {notice}
+            </p>
+          )}
         </div>
       )}
       <p className={LABEL}>Catégorie</p>

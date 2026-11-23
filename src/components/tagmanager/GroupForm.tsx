@@ -19,6 +19,7 @@ import type { ManagedTag } from "@/lib/api";
 import { createGroup } from "@/lib/groupRules";
 import { removePill } from "@/lib/pillText";
 import { rulesApi, type GroupPreview } from "@/lib/rulesApi";
+import { writtenAlias, writtenName } from "@/lib/tagRef";
 import { displayTag, normalizeTag } from "@/lib/tags";
 import { cn } from "@/lib/utils";
 import { FitLine } from "./FitLine";
@@ -93,7 +94,7 @@ function Preview({ preview, merge, why, notice }: { preview: GroupPreview | unde
 
 export function GroupForm({ tags, tagOf }: { tags: ManagedTag[]; tagOf: (id: number) => ManagedTag | undefined }) {
   const { color } = useCategories();
-  const byName = useMemo(() => new Map(tags.map((t) => [t.name, t])), [tags]);
+  const byName = useMemo(() => new Map(tags.map((t) => [writtenName(t), t])), [tags]);
   // Retour arrière / avant : les champs et l'interrupteur sont retrouvés tels quels (point TAGM-15.20).
   const store = useRulesStore();
   const [saved] = useState(() => store.getState());
@@ -178,9 +179,9 @@ export function GroupForm({ tags, tagOf }: { tags: ManagedTag[]; tagOf: (id: num
           resolve={async (raw) => {
             const tag = await resolveExisting(raw);
             if (!tag) setUnknown(`« ${displayTag(normalizeTag(raw))} » n'est pas un tag : le tag principal doit être un tag existant.`);
-            return tag ? { name: tag.name, id: tag.id } : null;
+            return tag ? { name: tag.name, id: tag.id } : null; // forme écrite (useTagResolver)
           }}
-          toItem={(tag) => chip({ name: tag.name, id: tag.id })}
+          toItem={(tag) => chip({ name: writtenName(tag), id: tag.id })}
           toClip={(c) => ({ name: c.name, categoryId: (c.id !== null ? tagOf(c.id)?.categoryId : undefined) ?? 0 })}
           fromClip={(c) => chip({ name: c.name, id: byName.get(c.name)?.id ?? null })}
           onSubmit={() => void submit()}
@@ -199,12 +200,12 @@ export function GroupForm({ tags, tagOf }: { tags: ManagedTag[]; tagOf: (id: num
             const tag = await resolveLater(raw);
             return tag ? { name: tag.alias ?? tag.name, id: tag.alias ? null : tag.id, category: tag.category } : null;
           }}
-          toItem={(tag) => chip({ name: tag.alias ?? tag.name, id: tag.alias ? null : tag.id })}
+          toItem={(tag) => chip({ name: writtenAlias(tag) ?? writtenName(tag), id: tag.alias ? null : tag.id })}
           toClip={(c) => ({ name: c.name, categoryId: (c.id !== null ? tagOf(c.id)?.categoryId : undefined) ?? 0 })}
           fromClip={(c) => chip({ name: c.name, id: byName.get(c.name)?.id ?? null })}
           taken={(tag) => {
             // Le principal tapé et les noms déjà dans son groupe sont grisés dans les suggestions (retouches de R3).
-            const n = tag.alias ?? tag.name;
+            const n = writtenAlias(tag) ?? writtenName(tag);
             if (n === chief?.name) return "C'est le tag principal";
             if (n === preview?.principal) return "C'est le tag principal de ce groupe";
             return preview?.existing.some((e) => e.name === n) ? `Déjà synonyme de « ${displayTag(head)} »` : null;

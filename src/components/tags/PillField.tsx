@@ -20,6 +20,7 @@ import type { Pills } from "@/hooks/usePills";
 import type { TagInfo } from "@/lib/api";
 import { useEscape } from "@/lib/escape";
 import { bounds, caretAt, covers, endOf, isCollapsed, isRaw, sameSel, START, step, textAt } from "@/lib/pillText";
+import { writtenAlias, writtenName } from "@/lib/tagRef";
 import { normalizeTag } from "@/lib/tags";
 import { cn } from "@/lib/utils";
 import { copyPiece, pastedPiece, type ClipPill } from "./pillClipboard";
@@ -86,7 +87,8 @@ export function PillField<T>(props: Props<T>) {
   const current = textAt(sel);
   const typed = current === null ? "" : normalizeTag(doc.texts[current]);
   const written = doc.pills.map((item) => toClip(item).name);
-  const taken: Taken = (tag) => (written.includes(tag.name) ? IN_FIELD : (props.taken?.(tag) ?? null));
+  // Formes écrites (« nom##N » pour un nom en double, TAGM-28).
+  const taken: Taken = (tag) => (written.includes(writtenName(tag)) || written.includes(writtenAlias(tag) ?? "") ? IN_FIELD : (props.taken?.(tag) ?? null));
   const suggestions = useTagSuggestions(typed, source);
   const open = focused && !dismissed && typed !== "" && suggestions.length > 0;
   useEscape(open, () => setDismissed(true), { escapeOnly: true });
