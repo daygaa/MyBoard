@@ -2232,6 +2232,28 @@ outils de test vivaient dans un dossier temporaire qui change à chaque session,
 - Adresse directe des fichiers (`directUrl`, D-053) suivie de `?v=<empreinte>` : un fichier tourné garde son chemin,
   la fenêtre ne doit pas reprendre l'ancien.
 
+## D-088 — Même nom de tag dans deux catégories : schéma 25, numéro de doublon, signe « ## » (lot R10, 23/11/2026)
+
+Décidé avant le codage (réponses Q104 à Q115 dans la note de TAGM-28) ; à compléter à la livraison.
+
+- Unicité : `tags.name UNIQUE` devient `UNIQUE (name, category_id)`. SQLite ne sait pas retirer une contrainte : la
+  table `tags` est recopiée (nouvelle table, copie avec les mêmes `id`, ancienne supprimée, renommage ; index et
+  déclencheurs recréés), première recopie d'une table entière. `PRAGMA foreign_keys` est sans effet dans une
+  transaction : clés étrangères coupées AVANT la transaction de la migration 25, `foreign_key_check` à la fin, puis
+  remises (sinon la suppression de l'ancienne table viderait `media_tags` et les listes de médias par cascade).
+- Copie de sécurité de la base juste avant la migration 25 : fichier posé à côté, « avant-schema-25 » dans son nom
+  (Q104 A).
+- Numéro de doublon (Q112, Q115 A) : colonne de `tags` ajoutée par la même recopie ; ordre d'ancienneté (le plus
+  ancien = 1) ; fixe pour toujours ; nouveau doublon = plus grand numéro existant du nom + 1 ; un tag seul de son nom
+  s'écrit sans signe.
+- Forme écrite dans les champs à plusieurs termes (Q108 A, Q114 C) : `nom##N`, seulement pour les noms en double ;
+  « ## » interdit dans les noms (un « # » seul permis) ; le signe est défini à UN seul endroit par côté (Rust et
+  interface), noté dans `docs\DEV.md`, pour être changé facilement (demande de l'utilisateur).
+- Tout endroit qui retrouvait un tag par son seul nom passe par son `id`, ou par le couple nom + catégorie ; MyBoard
+  ne choisit jamais à la place de l'utilisateur (Q77 C, Q78 A, Q107 A) : un nom en double tapé seul n'est pas validé.
+- Code de partage (TAGM-10) : nouvelle version qui cite la catégorie dans les groupes et les règles ; les anciennes
+  versions restent lues ; comparaison par nom ET catégorie (Q106 A).
+
 ## D-087 — Lecteur, 5e tour : son des passages abîmés, horloge du passage, raccourcis (lot R9, 22/11/2026)
 
 - Son d'un passage abîmé (`media/passage.rs`) : ffmpeg avec `-err_detect crccheck+bitstream+buffer+careful` (paquets
