@@ -47,12 +47,13 @@ function SynonymLine({ names }: { names: string[] }) {
   );
 }
 
-/** Pastille d'un terme actif : couleur de la catégorie du tag s'il existe. */
+/** Pastille d'un terme actif : couleur de la catégorie du tag s'il existe. Nom en double écrit seul (recherche lancée
+ *  avant le doublon) : le tag le plus ancien du nom, celui que la recherche compte (TAGM-30, réponse Q119 B). */
 function TermPill({ term, className }: { term: string; className?: string }) {
   const removeTerm = useSearch((s) => s.removeTerm);
   const { color, list } = useCategories();
   const { exclude, name, prefix } = splitTerm(term);
-  const { data: tag } = useQuery({ queryKey: ["tag", name], queryFn: () => api.findTag(name), enabled: !prefix });
+  const { data: tag } = useQuery({ queryKey: ["tag", name, "recherche"], queryFn: () => api.findTag(name, true), enabled: !prefix });
   const label = `${exclude ? "−" : ""}${displayTag(name)}${prefix ? "*" : ""}`;
   const synonyms = prefix ? [] : (tag?.synonyms ?? []).map((s) => `${exclude ? "−" : ""}${displayTag(s.name)}`);
   const [anchor, setAnchor] = useState<DOMRect | null>(null);

@@ -3,8 +3,15 @@
 // même copie faite dans la page la figeait 0,26 à 0,39 s pour une image de 40 Mpx. La copie est envoyée à la
 // page sans être recopiée (« transfer »). Fichier lu directement sur le disque (`url`, D-053) ; s'il ne peut
 // pas l'être, par `media://` (`fallback`).
+// Seule la largeur est imposée (VIEW-83) : la hauteur suit les proportions du fichier lui-même (orientation EXIF
+// comprise). Si elles contredisent la fiche (largeur et hauteur à l'envers : fichier tourné ailleurs), la copie est
+// refaite à la bonne taille pour l'écran : réduite à nouveau, ou relue depuis le fichier s'il faut plus grand.
 
-type Job = { id: string; url: string; fallback: string; w: number; h: number };
+import { fitInside, fitToCopy } from "./copyFit";
+import type { Size } from "./useZoom";
+
+/** `w` : largeur de la copie d'après la fiche ; `full` : dimensions de l'original d'après la fiche ; `max` : écran. */
+type Job = { id: string; url: string; fallback: string; w: number; full: Size; max: Size };
 
 async function read(url: string): Promise<Blob> {
   const response = await fetch(url);
@@ -13,10 +20,17 @@ async function read(url: string): Promise<Blob> {
 }
 
 self.onmessage = async (e: MessageEvent<Job>) => {
-  const { id, url, fallback, w, h } = e.data;
+  const { id, url, fallback, w, full, max } = e.data;
   try {
     const blob = await read(url).catch(() => (url === fallback ? Promise.reject(new Error("illisible")) : read(fallback)));
-    const bitmap = await createImageBitmap(blob, { resizeWidth: w, resizeHeight: h, resizeQuality: "high" });
+    let bitmap = await createImageBitmap(blob, { resizeWidth: w, resizeQuality: "high" });
+    const real = fitToCopy(full, bitmap);
+    const size = real === full ? null : fitInside(real, max);
+    if (size && (size.w !== bitmap.width || size.h !== bitmap.height)) {
+      const fitted = await createImageBitmap(size.w > bitmap.width ? blob : bitmap, { resizeWidth: size.w, resizeHeight: size.h, resizeQuality: "high" });
+      bitmap.close();
+      bitmap = fitted;
+    }
     self.postMessage({ id, bitmap }, { transfer: [bitmap] });
   } catch {
     self.postMessage({ id, bitmap: null });

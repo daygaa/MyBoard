@@ -6,7 +6,9 @@
 // Clavier, comme pour du texte (choix des 24 et 25/10) :
 // - on tape n'importe où, entre deux pastilles comprises ; Entrée change le texte où est le curseur en
 //   pastille (`resolve`) ; la liste de suggestions suit ce texte ; les tags déjà là y sont grisés, avec
-//   leur bulle (`taken` et les pastilles du champ, SRCH-29) ;
+//   leur bulle (`taken` et les pastilles du champ, SRCH-29) ; texte refusé parce que c'est un nom en double écrit
+//   seul ou un numéro qui n'existe pas (TAGM-28) : la liste se rouvre, ses suggestions de ce nom brillent un
+//   instant (TAGM-29) ;
 // - ← / → (Ctrl : mot par mot), Début / Fin, Maj pour sélectionner ; une pastille compte comme un
 //   caractère ; Retour arrière / Suppr effacent la sélection, sinon le caractère ou la pastille voisine ;
 // - Ctrl + A : le texte où est le curseur, puis tout le champ (tout de suite hors d'un texte) ;
@@ -29,8 +31,8 @@ import { applySelection, EMPTY_TEXT, readSelection } from "./pillDom";
 import { usePillListeners, type PillHandlers } from "./pillListeners";
 import { pillMouseDown } from "./pillMouse";
 import { PillOverflowParts, usePillOverflow } from "./pillOverflow";
-import { IN_FIELD } from "./TagInput";
-import { moveHighlight, SuggestionList, useTagSuggestions, type Dropdown, type Taken } from "./TagSuggestions";
+import { IN_FIELD, unclearWords } from "./TagInput";
+import { moveHighlight, SuggestionList, useRefusalFlash, useTagSuggestions, type Dropdown, type Taken } from "./TagSuggestions";
 
 type Props<T> = {
   zone: string;
@@ -80,7 +82,20 @@ export function PillField<T>(props: Props<T>) {
   const [version, setVersion] = useState(0);
   const dragging = useRef(false);
   const latest = useRef(pills);
-  const cmd = pillCommands(pills, props);
+  const { flash, signal } = useRefusalFlash();
+  // Texte refusé (`resolve` → null) : si c'est un nom à choisir, la liste se rouvre et ses tags brillent (TAGM-29).
+  const resolve = async (text: string) => {
+    const found = await props.resolve(text);
+    if (found === null) {
+      const [unclear] = await unclearWords([{ name: normalizeTag(text), end: 0 }]);
+      if (unclear) {
+        setDismissed(false);
+        signal(unclear.name);
+      }
+    }
+    return found;
+  };
+  const cmd = pillCommands(pills, { resolve, fromClip: props.fromClip });
   const full = !!props.single && doc.pills.length > 0;
 
   // Texte où se trouve le curseur, et ses suggestions (tags déjà là grisés, SRCH-29).
@@ -292,6 +307,7 @@ export function PillField<T>(props: Props<T>) {
           dropdown={dropdown}
           onPick={pick}
           taken={taken}
+          flash={flash}
           className="max-w-[28rem] min-w-56"
           style={over.listTop === null ? { left: listLeft } : { left: listLeft, top: over.listTop }}
         />

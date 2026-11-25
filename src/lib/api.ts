@@ -445,7 +445,9 @@ export const api = {
   librarySetting: (key: string) => invoke<string | null>("library_setting", { key }),
   setLibrarySetting: (key: string, value: string | null) => invoke<void>("set_library_setting", { key, value }),
   tagNameStates: (names: string[]) => invoke<NameState[]>("tag_name_states", { names }),
-  findTag: (name: string) => invoke<TagInfo | null>("find_tag", { name }).then((t) => (t && withoutPending([t]).length ? t : null)),
+  /** Tag désigné par ce nom écrit ; `oldest` (pastille de la recherche) : un nom en double écrit seul donne le plus
+   *  ancien du nom, comme la recherche elle-même (TAGM-30). */
+  findTag: (name: string, oldest = false) => invoke<TagInfo | null>("find_tag", { name, oldest }).then((t) => (t && withoutPending([t]).length ? t : null)),
   pageTags: (ids: number[]) => invoke<TagInfo[]>("page_tags", { ids }).then(withoutPending),
   addMediaTag: (mediaId: number, tag: NewTag) => invoke<void>("add_media_tag", { mediaId, tag }),
   removeMediaTag: (mediaId: number, tagId: number) => invoke<void>("remove_media_tag", { mediaId, tagId }),

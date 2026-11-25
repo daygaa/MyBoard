@@ -10,6 +10,7 @@ import { FileX, Unplug } from "lucide-react";
 
 import { thumbUrl, turnStyle, type MediaItem, type ThumbTier } from "@/lib/api";
 import { checkApi } from "@/lib/libraryCheck";
+import { fitToCopy } from "./copyFit";
 import { readyBitmap } from "./imageCache";
 
 const SIZES: Record<ThumbTier, string> = { large: "1 280 px", preview: "640 px", normal: "320 px", small: "128 px" };
@@ -25,7 +26,8 @@ export function LostStage({ item, onClose }: { item: MediaItem; onClose: () => v
     try {
       // Dans les proportions de la fiche, comme dans la visionneuse (`showCopy`) : une copie préparée d'avance pour une
       // voisine peut avoir d'autres proportions (vu : 1800 × 1080 pour une photo de 1536 × 2560, image étirée).
-      const [w, h] = [item.width ?? 0, item.height ?? 0];
+      // Fiche aux dimensions inversées (fichier tourné ailleurs, VIEW-83) : proportions de la copie.
+      const { w, h } = fitToCopy({ w: item.width ?? 0, h: item.height ?? 0 }, kept);
       const k = w > 0 && h > 0 ? Math.min(kept.width / w, kept.height / h) : 0;
       canvas.width = k ? Math.max(1, Math.round(w * k)) : kept.width;
       canvas.height = k ? Math.max(1, Math.round(h * k)) : kept.height;

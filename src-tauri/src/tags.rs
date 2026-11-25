@@ -255,10 +255,18 @@ fn merged(tags: Vec<TagInfo>, aliases: Vec<TagInfo>) -> Vec<TagInfo> {
 /// Tag désigné par ce nom écrit (après normalisation ; « nom##N » pour un nom en double, TAGM-28) ; un tag fusionné
 /// donne le principal de son groupe (TAGM-15, D-047 : taper le nom donne le principal, sans pop-in de création), avec
 /// ce nom en `alias`. Avec les autres noms reliés du groupe du tag trouvé (bulle des pastilles de la recherche, retour
-/// T3, point TAGM-15.27). Un nom en double écrit sans numéro, ou un numéro qui n'existe pas : aucun tag.
-pub fn find(db: &Connection, name: &str) -> rusqlite::Result<Option<TagInfo>> {
+/// T3, point TAGM-15.27). Un nom en double écrit sans numéro, ou un numéro qui n'existe pas : aucun tag ; sauf
+/// `oldest` (pastille d'une recherche lancée avant le doublon) : le plus ancien du nom (TAGM-30, comme `search.rs`).
+pub fn find(db: &Connection, name: &str, oldest: bool) -> rusqlite::Result<Option<TagInfo>> {
     let Some(name) = normalize(name) else { return Ok(None) };
-    let Named::One(id) = tag_ref::named(db, &name)? else { return Ok(None) };
+    let id = match tag_ref::named(db, &name)? {
+        Named::One(id) => id,
+        Named::Several if oldest => match tag_ref::oldest(db, &name)? {
+            Some(id) => id,
+            None => return Ok(None),
+        },
+        _ => return Ok(None),
+    };
     let merged = db.prepare_cached(&format!("SELECT {T_COLUMNS}, {M_NAME} FROM {MERGED_JOIN} WHERE m.id = ?1"))?.query_row([id], alias_from_row).optional()?;
     let found = match merged {
         Some(tag) => Some(tag),
@@ -321,8 +329,8 @@ pub async fn tag_name_states(state: State<'_, AppState>, names: Vec<String>) -> 
 }
 
 #[tauri::command]
-pub async fn find_tag(state: State<'_, AppState>, name: String) -> Result<Option<TagInfo>, String> {
-    find(&state.db.lock().unwrap(), &name).map_err(|e| e.to_string())
+pub async fn find_tag(state: State<'_, AppState>, name: String, oldest: Option<bool>) -> Result<Option<TagInfo>, String> {
+    find(&state.db.lock().unwrap(), &name, oldest.unwrap_or(false)).map_err(|e| e.to_string())
 }
 
 /// Barre latérale : tags des médias de la page affichée (SRCH-10), sans les tags masqués (TAGM-05).

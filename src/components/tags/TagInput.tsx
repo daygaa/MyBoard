@@ -14,8 +14,8 @@
 // et ses boutons + / − sont grisés quand ils ne changeraient rien (`termTaken`).
 // Noms en double (TAGM-28) : une suggestion s'écrit « nom##N » s'il partage son nom ; Entrée (ou le bouton du champ,
 // `handle.submit`) ne valide rien tant qu'un mot est un nom en double écrit seul ou un numéro qui n'existe pas : le
-// curseur va sur ce mot, la liste s'ouvre pour choisir (Q77 C, Q78 A, Q108 A, Q115 A). Tab puis Entrée prend la
-// suggestion qui a le focus.
+// curseur va sur ce mot, la liste s'ouvre pour choisir (Q77 C, Q78 A, Q108 A, Q115 A), ses suggestions de ce nom
+// brillent un instant (TAGM-29). Tab puis Entrée prend la suggestion qui a le focus.
 
 import { useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 
@@ -24,7 +24,7 @@ import { useEscape } from "@/lib/escape";
 import { writtenAlias, writtenName } from "@/lib/tagRef";
 import { normalizeTag, parseTerms, splitTerm, wordAt } from "@/lib/tags";
 import { cn } from "@/lib/utils";
-import { moveHighlight, SuggestionList, useTagSuggestions, type Dropdown, type Taken, type TermTaken } from "./TagSuggestions";
+import { moveHighlight, SuggestionList, useRefusalFlash, useTagSuggestions, type Dropdown, type Taken, type TermTaken } from "./TagSuggestions";
 
 /** Bulle d'un tag déjà tapé dans le champ (recherche, barre de la sélection). */
 export const IN_FIELD = "Ce tag est déjà inclus dans le champ textuel";
@@ -116,6 +116,7 @@ export function TagInput({
   const text = normalizeTag(typed);
 
   const suggestions = useTagSuggestions(text, source);
+  const { flash, signal } = useRefusalFlash();
   /** Nom écrit dans le champ pour une suggestion (`multi` : le nom fusionné lui-même, D-047) ; « nom##N » pour un nom
    *  en double (TAGM-28). */
   const written = (tag: TagInfo) => (multi ? (writtenAlias(tag) ?? writtenName(tag)) : writtenName(tag));
@@ -177,6 +178,7 @@ export function TagInput({
     field.current?.focus();
     setFocused(true);
     setHighlight(-1);
+    signal(unclear[0].name);
     if (!multi) return rewrite(value, unclear[0].end);
     const left = new Set(unclear.map((w) => w.name));
     const clear = value.split(/\s+/).filter((w) => w && !left.has(normalizeTag(w)));
@@ -232,6 +234,7 @@ export function TagInput({
           onAddTerm={onAddTerm ? addTerm : undefined}
           taken={takenHere}
           termTaken={termTaken}
+          flash={flash}
           className="left-0"
         />
       )}

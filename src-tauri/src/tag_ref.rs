@@ -71,6 +71,16 @@ pub fn named(db: &Connection, text: &str) -> rusqlite::Result<Named> {
     })
 }
 
+/// Requête du tag le plus ancien d'un nom (plus petit numéro de doublon) : ce que désigne un nom en double écrit seul
+/// venu d'une recherche lancée avant le doublon (TAGM-30, réponse Q119 B). Partagée par la recherche (`search.rs`) et
+/// la couleur de sa pastille (`oldest`), pour qu'elles désignent toujours le même tag.
+pub const OLDEST_SQL: &str = "SELECT id FROM tags WHERE name = ?1 ORDER BY dup LIMIT 1";
+
+/// Tag le plus ancien de ce nom (sans signe), ou `None` s'il n'y en a aucun.
+pub fn oldest(db: &Connection, name: &str) -> rusqlite::Result<Option<i64>> {
+    db.prepare_cached(OLDEST_SQL)?.query_row([name], |r| r.get(0)).optional()
+}
+
 /// Tag de ce nom dans cette catégorie (il y en a au plus un, schéma 25).
 pub fn in_category(db: &Connection, name: &str, category: i64) -> rusqlite::Result<Option<i64>> {
     db.prepare_cached("SELECT id FROM tags WHERE name = ?1 AND category_id = ?2")?.query_row(params![name, category], |r| r.get(0)).optional()

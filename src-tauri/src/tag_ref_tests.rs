@@ -2,7 +2,7 @@
 
 use rusqlite::Connection;
 
-use crate::tag_ref::{Named, insert, named, next_dup, written_of};
+use crate::tag_ref::{Named, insert, named, next_dup, oldest, written_of};
 use crate::tagging::resolve_or_create;
 use crate::tags::{NewTag, autocomplete, find};
 
@@ -46,9 +46,14 @@ fn duplicates() {
     // Pop-in de création : nouveau doublon dans une 3e catégorie, numéro = plus grand + 1.
     let c = resolve_or_create(&db, &new("chat", Some(artist), true), 5).unwrap().unwrap().tag_id;
     assert_eq!(written_of(&db, c).unwrap().as_deref(), Some("chat##3"));
-    assert!(find(&db, "chat").unwrap().is_none());
-    assert_eq!(find(&db, "chat##3").unwrap().unwrap().id, c);
-    assert_eq!(find(&db, "chat##3").unwrap().unwrap().dup, Some(3));
+    assert!(find(&db, "chat", false).unwrap().is_none());
+    assert_eq!(find(&db, "chat##3", false).unwrap().unwrap().id, c);
+    assert_eq!(find(&db, "chat##3", false).unwrap().unwrap().dup, Some(3));
+    // Pastille d'une recherche lancée avant le doublon (TAGM-30) : le plus ancien du nom, comme la recherche.
+    assert_eq!(find(&db, "chat", true).unwrap().unwrap().id, a);
+    assert_eq!(oldest(&db, "chat").unwrap(), Some(a));
+    assert_eq!(oldest(&db, "chien").unwrap(), None);
+    assert!(find(&db, "chat##9", true).unwrap().is_none(), "numéro inexistant : aucun tag, même pour une pastille");
     let listed = autocomplete(&db, "chat##9").unwrap();
     assert_eq!(listed.len(), 3, "« nom##N » : tous les tags de ce nom");
     assert_eq!(autocomplete(&db, "cha").unwrap().len(), 3);
@@ -63,6 +68,7 @@ fn duplicates() {
     // Suppression du n° 3 : un nouveau doublon reprend 3 (plus grand existant + 1) ; un tag resté seul garde son numéro.
     db.execute("DELETE FROM tags WHERE id IN (?1, ?2)", [a, c]).unwrap();
     assert_eq!(written_of(&db, b).unwrap().as_deref(), Some("chat"));
+    assert_eq!(oldest(&db, "chat").unwrap(), Some(b), "le n° 1 supprimé : le plus petit numéro restant");
     assert_eq!(named(&db, "chat##2").unwrap(), Named::One(b));
     assert_eq!(named(&db, "chat##1").unwrap(), Named::BadNumber);
     assert_eq!(next_dup(&db, "chat", None).unwrap(), 3);

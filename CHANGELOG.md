@@ -3,6 +3,19 @@
 Format : une entrée par tâche livrée, la plus récente en haut. Les IDs renvoient à `docs/SPEC.md`.
 La colonne « Backup » renvoie au dossier `Backups/vX` correspondant.
 
+## Lot R10, 2e tour : rotation sans image étirée, Échap sur une image zoomée, éclat des propositions (25/11/2026) — Backup v165
+
+SPEC : VIEW-83 `[~]`, VIEW-84 `[~]`, TAGM-29 `[~]`, TAGM-30 `[~]`.
+
+- Visionneuse : une image dont la fiche a largeur et hauteur à l'envers (fichier tourné par un autre programme ou une
+  autre bibliothèque) ne s'affiche plus étirée ; après une rotation qui change portrait ↔ paysage, l'image floue ne
+  dure plus que le temps du décodage ; en visionneuse seule, l'image ne disparaît plus après une rotation.
+- Échap (ou le bouton 4 de la souris) sur une image zoomée revient d'abord à la taille ajustée ; un nouvel Échap ferme.
+- Entrée refusée pour un nom en double écrit seul (ou un numéro qui n'existe pas) : les propositions de ce nom
+  brillent un instant.
+- Une recherche lancée avant qu'un même nom existe dans une autre catégorie garde son tag (le plus ancien du nom) et
+  sa couleur.
+
 ## Lot R10 : même nom de tag dans deux catégories, zoom 800 % (23/11/2026) — Backup v164
 
 SPEC : TAGM-28 `[~]`, VIEW-71 `[~]` ; D-088.

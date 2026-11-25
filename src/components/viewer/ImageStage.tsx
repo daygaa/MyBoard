@@ -11,6 +11,7 @@
 // Les miniatures sont des carrés recadrés au centre (D-013) : elle est donc posée exactement
 // sur le carré central de l'image, et le reste apparaît avec l'original.
 // Clic droit sur l'image (pas sur le fond) : son menu (CTX-06).
+// Échap sur une image zoomée : retour à l'ajusté, puis un nouvel Échap ferme la visionneuse (VIEW-84).
 // Original que la fenêtre n'affiche pas : `media://`, puis converti en JPEG par un décodeur de MyBoard (réponse Q34 A
 // du 15/11) ; illisible aussi, sans copie : carte « Image illisible dans MyBoard » (VIEW-59, UnreadableCard.tsx).
 // RAW d'appareil photo (VIEW-63) : son aperçu intégré, posé sur la miniature, en attendant l'image décodée (copie à
@@ -20,18 +21,23 @@
 // ceux de la fiche plus ceux pas encore écrits (R maintenu, retour 60.7, turns.ts).
 // Aucune image montrée avant d'être chargée (aperçu du RAW, miniature, original) : sinon le moteur dessine un cadre et
 // son icône « image introuvable » pendant la charge ou après un échec (retour 64.2).
+// Dimensions (VIEW-83) : celles de la fiche, remises aux proportions de la copie si elles les contredisent (fichier
+// tourné ailleurs : largeur et hauteur inversées), ou celles lues à la rotation (`turnedSize` : visionneuse seule,
+// sans dimensions) ; l'original, une fois chargé, a le dernier mot.
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { THUMB, directUrl, isCameraRaw, jpegUrl, mediaUrl, rawPreviewUrl, turnsOf, type MediaItem } from "@/lib/api";
 import { myboardDefault } from "@/components/solo/solo";
 import { openContextMenuAsync } from "@/lib/contextMenu";
+import { useEscape } from "@/lib/escape";
 import { cn } from "@/lib/utils";
 import { usePreviewReady } from "@/stores/previews";
 import { useThumbs } from "@/stores/thumbs";
 import { useViewer } from "@/stores/viewer";
 import { hideCopy, showCopy } from "./copyCanvas";
-import { canCopy, pauseCopies, readyBitmap, whenReady } from "./imageCache";
+import { fitToCopy } from "./copyFit";
+import { canCopy, isSoftCopy, pauseCopies, readyBitmap, turnedSize, whenReady } from "./imageCache";
 import { imageMenu } from "./mediaMenus";
 import { stageThumb } from "./navigation";
 import { useTurnsAhead, writingTurns } from "./turns";
@@ -61,8 +67,14 @@ export function ImageStage({ item, onClose, opening = false }: { item: MediaItem
   const sent = useThumbs((s) => s.updates[item.id]);
   const update = sent?.hash === item.hash ? sent : undefined;
   const thumbReady = (update?.status ?? item.thumbStatus) === THUMB.ready;
-  // Dimensions connues par la base (rotation EXIF comprise) ; corrigées au chargement si besoin.
-  const [natural, setNatural] = useState<Size>({ w: item.width ?? update?.width ?? 0, h: item.height ?? update?.height ?? 0 });
+  // Dimensions connues par la base (rotation EXIF comprise), ou lues à la rotation ; remises aux proportions de la
+  // copie, puis à celles de l'original à son chargement (VIEW-83).
+  const [natural, setNatural] = useState<Size>(
+    () => turnedSize(item.hash) ?? fitToCopy({ w: item.width ?? update?.width ?? 0, h: item.height ?? update?.height ?? 0 }, bitmap),
+  );
+  useEffect(() => {
+    if (bitmap) setNatural((n) => fitToCopy(n, bitmap));
+  }, [bitmap]);
   // Fichier hors bibliothèque (visionneuse seule, VIEW-61) : ses dimensions pour la barre d'infos.
   useEffect(() => {
     if (item.id < 0 && natural.w > 0) useViewer.setState({ natural: { id: item.id, w: natural.w, h: natural.h } });
@@ -75,8 +87,9 @@ export function ImageStage({ item, onClose, opening = false }: { item: MediaItem
   const [reveal, setReveal] = useState<"instant" | "fade" | null>(null);
   /** Original opaque à l'écran : la copie ou la miniature, dessous, peut partir. */
   const [covered, setCovered] = useState(false);
-  /** Original demandé : pas de copie possible, ouverture sans copie prête, 1 s passée sur l'image, ou zoom. */
-  const [wantOriginal, setWantOriginal] = useState(!copyPossible || (opening && bitmap === null));
+  /** Original demandé : pas de copie possible, ouverture sans copie prête, copie tournée agrandie (floue, VIEW-83),
+   *  1 s passée sur l'image, ou zoom. */
+  const [wantOriginal, setWantOriginal] = useState(!copyPossible || (opening && bitmap === null) || isSoftCopy(item.hash));
   /** Adresse de l'original : lu directement, par `media://`, ou converti en JPEG (fenêtre qui ne sait pas l'afficher). */
   const [source, setSource] = useState<"direct" | "media" | "jpeg">("direct");
   // Ouverture sans copie prête : les copies (voisines comprises) attendent que l'original soit affiché.
@@ -90,9 +103,13 @@ export function ImageStage({ item, onClose, opening = false }: { item: MediaItem
     return () => pauseCopies(false);
   }, [holding]);
   // Rotation d'affichage (VIEW-60) : l'image garde sa taille dans un cadre tourné ; le zoom voit la taille tournée.
-  const turns = (turnsOf(item) + useTurnsAhead(item.id)) % 4;
+  const ahead = useTurnsAhead(item.id);
+  const turns = (turnsOf(item) + ahead) % 4;
   const shown = turns % 2 ? { w: natural.h, h: natural.w } : natural;
-  const { view, zoomed, animate, handlers, controls } = useZoom(stageRef, shown, onClose);
+  const { view, zoomed, animate, handlers, reset, controls } = useZoom(stageRef, shown, onClose);
+  // Échap (ou bouton 4) sur une image zoomée : d'abord retour à l'ajusté, comme pour une vidéo (VIEW-84, ZOOM-08) ;
+  // inscrit au-dessus de la visionneuse tant que l'image est zoomée.
+  useEscape(zoomed, reset);
   // Copie posée avant d'être affichée (elle est à l'écran dès sa première image), dans le canevas unique de la
   // visionneuse (copyCanvas.ts, retour AUT.7.4) ; retirée quand l'original la recouvre ou que l'image change.
   useLayoutEffect(() => {
@@ -110,14 +127,18 @@ export function ImageStage({ item, onClose, opening = false }: { item: MediaItem
     if (bitmap || !copyPossible || covered) return;
     return whenReady(item.hash, (b) => (b ? setBitmap(b) : setWantOriginal(true)));
   }, [bitmap, copyPossible, covered, item.hash]);
+  // Rotation pas encore écrite, ou en cours d'écriture : l'original n'est pas demandé (VIEW-83 : l'adresse d'avant
+  // servait déjà le fichier tourné, décodé dans le mauvais sens et repris pour la copie tournée) ; la scène du fichier
+  // tourné prend le relais.
+  const turning = ahead !== 0;
   useEffect(() => {
-    if (wantOriginal) return;
+    if (wantOriginal || turning) return;
     const timer = window.setTimeout(() => setWantOriginal(true), DWELL_MS);
     return () => clearTimeout(timer);
-  }, [wantOriginal]);
+  }, [wantOriginal, turning]);
   useEffect(() => {
-    if (zoomed) setWantOriginal(true);
-  }, [zoomed]);
+    if (zoomed && !turning) setWantOriginal(true);
+  }, [zoomed, turning]);
   // Dessous retiré une fois l'original peint, opaque : 2 images plus tard, ou à la fin du fondu.
   useEffect(() => {
     if (!reveal) return;

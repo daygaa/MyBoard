@@ -22,7 +22,7 @@ use rusqlite::{Connection, params_from_iter};
 
 use crate::library::{KINDS, ListPage, ListQuery, media_rows, order_by, paging, selected_kinds};
 use crate::scope::Scope;
-use crate::tag_ref::split;
+use crate::tag_ref::{OLDEST_SQL, split};
 use crate::tags::normalize;
 
 enum Term {
@@ -152,13 +152,14 @@ fn term_set(db: &Connection, sets: &mut HashMap<String, Arc<RoaringBitmap>>, ter
         // vaut pour tout son groupe de synonymes (refonte, décision D5) : le principal (que portent les médias
         // des tags fusionnés) et les noms reliés ; un tag fusionné tapé donne son groupe. « nom##N » (TAGM-28) : le
         // tag de ce numéro seulement (un numéro qui n'existe pas : ensemble vide). Un nom en double écrit seul n'est
-        // jamais envoyé par l'interface (elle fait choisir) ; venu d'une recherche lancée avant le doublon, il vaut
-        // pour tous les tags de ce nom.
+        // jamais envoyé par l'interface (elle fait choisir) ; venu d'une recherche lancée avant le doublon, il garde
+        // son tag : le plus ancien du nom, plus petit numéro (TAGM-30, réponse Q119 B ; même tag que la couleur de
+        // sa pastille, `tags::find`). Un nom seul de son nom : ce tag.
         Term::Exact(text) => {
             let written = split(text);
             let dup = written.dup.unwrap_or(-1).to_string();
             let (found, params): (&str, Vec<&str>) =
-                if written.marked { ("SELECT id FROM tags WHERE name = ?1 AND dup = ?2", vec![written.name, &dup]) } else { ("SELECT id FROM tags WHERE name = ?1", vec![text]) };
+                if written.marked { ("SELECT id FROM tags WHERE name = ?1 AND dup = ?2", vec![written.name, &dup]) } else { (OLDEST_SQL, vec![text]) };
             set(db, sets, format!("t:{text}"), &format!("WITH found(id) AS ({found}), {GROUP_TAGS} ORDER BY media_id"), &params)
         }
         // Joker : chaque tag trouvé (fusionné ou non) compte avec son groupe (D5.1).

@@ -11,7 +11,7 @@ import { queryClient } from "@/lib/queryClient";
 import { usePreviews } from "@/stores/previews";
 import { useViewer } from "@/stores/viewer";
 import { runExternal } from "./externalOpen";
-import { adoptTurned } from "./imageCache";
+import { prepareTurned } from "./imageCache";
 
 /** Attente après la dernière rotation avant d'écrire le fichier (réponse Q67 A). */
 const SETTLE_MS = 500;
@@ -102,7 +102,7 @@ function write(id: number, quarters: number) {
     if (before && updated && turned) {
       // La visionneuse recharge le média : copie de l'image déjà tournée (sans repasser par la miniature, retour
       // 60.2) ; vidéo en pause : elle le reste (retour 60.3).
-      adoptTurned(before, updated, quarters);
+      await prepareTurned(before, updated, quarters);
       if (document.querySelector<HTMLVideoElement>('[data-zone="visionneuse.video"] video')?.paused) pausedTurn = { id, hash: updated.hash };
     }
     // Échec : l'image revient à son vrai sens. Réussite : ces quarts de tour sont maintenant dans la fiche.

@@ -11,8 +11,10 @@
 // dit pourquoi ; un clic sur son nom ne fait rien et les flèches le sautent. Recherche (`termTaken`) : le
 // bouton + ou − qui ne changerait rien à la recherche en cours est grisé, avec sa bulle ; l'autre reste
 // actif (un tag inclus peut passer en exclusion, et inversement).
+// Mot refusé par Entrée (nom en double écrit seul, numéro qui n'existe pas, TAGM-28) : bref éclat doré d'environ 1 s
+// sur les suggestions de ce nom (`flash`, TAGM-29, réponse Q120 B), puis rien ; rejoué à chaque refus.
 
-import { useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Equal, Minus, Plus, Star } from "lucide-react";
 
@@ -49,6 +51,27 @@ export function useTagSuggestions(text: string, source?: TagInfo[]): TagInfo[] {
     placeholderData: keepPreviousData,
   });
   return source ? suggestionsIn(source, text) : found;
+}
+
+/** Éclat sur les suggestions d'un mot refusé (TAGM-29) : le nom visé (sans « ##N ») et le numéro du refus (l'éclat
+ *  repart à chaque refus). */
+export type Flash = { name: string; n: number } | null;
+
+/** Durée de l'éclat (réponse Q120 B : environ 1 s) ; l'animation est `.eclat-refus` (index.css). */
+const FLASH_MS = 1000;
+
+/** Éclat des suggestions d'un mot refusé : `signal(mot)` le lance sur les tags de ce nom, il s'efface tout seul. */
+export function useRefusalFlash(): { flash: Flash; signal: (word: string) => void } {
+  const [flash, setFlash] = useState<Flash>(null);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const signal = useCallback((word: string) => {
+    clearTimeout(timer.current);
+    setFlash((f) => ({ name: splitRef(word).name, n: (f?.n ?? 0) + 1 }));
+    // Retiré juste après la fin de l'animation (rien ne rejoue si la liste change ensuite).
+    timer.current = window.setTimeout(() => setFlash(null), FLASH_MS + 200);
+  }, []);
+  return { flash, signal };
 }
 
 /** Tag déjà là : la raison, dite par la bulle de sa suggestion grisée ; `null` : proposé normalement. */
@@ -98,6 +121,8 @@ type Props = {
   onAddTerm?: (tag: TagInfo, exclude: boolean) => void;
   taken?: Taken;
   termTaken?: TermTaken;
+  /** Mot refusé par Entrée : ses suggestions brillent un instant (TAGM-29). */
+  flash?: Flash;
   className?: string;
   style?: CSSProperties;
 };
@@ -158,7 +183,7 @@ function SynonymsHint({ synonyms }: { synonyms: Synonym[] }) {
   );
 }
 
-export function SuggestionList({ zone, suggestions, highlight, setHighlight, dropdown, onPick, negated, onAddTerm, taken, termTaken, className, style }: Props) {
+export function SuggestionList({ zone, suggestions, highlight, setHighlight, dropdown, onPick, negated, onAddTerm, taken, termTaken, flash, className, style }: Props) {
   const { color } = useCategories();
   const search = onAddTerm !== undefined;
   return (
@@ -177,13 +202,16 @@ export function SuggestionList({ zone, suggestions, highlight, setHighlight, dro
     >
       {suggestions.map((tag, i) => {
         const reason = taken?.(tag) ?? null;
+        // Éclat (TAGM-29) : les tags de ce nom qu'on peut choisir (pas un nom fusionné, pas un tag déjà là).
+        const lit = flash && !tag.alias && !reason && tag.name === flash.name;
         return (
         <li
           key={`${tag.id}:${tag.alias ?? ""}`}
           data-deja-la={reason ? "" : undefined}
           onMouseEnter={() => setHighlight(reason ? -1 : i)}
-          className={cn("flex items-center rounded-md", search && "pl-1", i === highlight && ACTIVE, reason && "hover:bg-[#2a2c33]")}
+          className={cn("relative flex items-center rounded-md", search && "pl-1", i === highlight && ACTIVE, reason && "hover:bg-[#2a2c33]")}
         >
+          {lit && <span key={flash.n} aria-hidden data-eclat="" className="eclat-refus pointer-events-none absolute inset-0 rounded-md" />}
           {search && (
             <>
               <TermButton tag={tag} exclude={false} off={termTaken?.(tag, false) ?? null} onAdd={onAddTerm} />

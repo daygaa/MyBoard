@@ -14,8 +14,14 @@
 // est repris par le média importé suivant, qui aurait affiché l'image d'un autre (retour du 10/11). Taille comptée :
 // largeur × hauteur × 4 octets. Fichier lu directement sur le disque par la fenêtre (D-053) :
 // 43 ms pour 28 Mo au lieu de 0,4 s par `media://`, qui bloquait aussi miniatures, tags et touches.
+// Proportions (VIEW-83) : la copie garde celles du fichier lui-même, même si la base se trompe (fichier tourné par un
+// autre programme ou une autre bibliothèque : largeur et hauteur inversées dans la fiche) ; la visionneuse corrige sa
+// boîte d'après la copie (`fitToCopy`, copyFit.ts). Sinon la copie, faite aux proportions de la base, s'affichait
+// étirée ~1 s.
 
 import { directUrl, mediaUrl, type MediaItem } from "@/lib/api";
+import { fitInside, fitToCopy } from "./copyFit";
+import type { Size } from "./useZoom";
 
 /** Mémoire réservée aux images gardées (choix de l'utilisateur). */
 const BUDGET = 150 * 1024 * 1024;
@@ -45,16 +51,34 @@ let worker: Worker | null = null;
 /** En attente d'une copie (scène affichée sans copie) : prévenues quand elle est prête, ou impossible (null). */
 const waiting = new Map<string, Set<(bitmap: ImageBitmap | null) => void>>();
 
-/** Taille de la copie : l'image entière dans l'écran (en pixels réels), jamais agrandie. */
-function copySize(item: MediaItem): { w: number; h: number } | null {
-  const w = item.width ?? 0;
-  const h = item.height ?? 0;
-  if (!w || !h || !shownAsImage(item) || item.ext === "gif") return null;
+/** Écran en pixels réels : la plus grande copie utile. */
+function screenMax(): Size {
   const dpr = window.devicePixelRatio || 1;
-  const k = Math.min(1, (window.screen.width * dpr) / w, (window.screen.height * dpr) / h);
-  const size = { w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)) };
-  return size.w * size.h * 4 <= BUDGET ? size : null;
+  return { w: Math.round(window.screen.width * dpr), h: Math.round(window.screen.height * dpr) };
 }
+
+/** Taille de la copie d'une image de `w` × `h` : l'image entière dans l'écran, jamais agrandie, dans la limite de
+ *  mémoire. */
+function fitScreen(size: Size): Size | null {
+  const fit = fitInside(size, screenMax());
+  return fit && fit.w * fit.h * 4 <= BUDGET ? fit : null;
+}
+
+/** Taille de la copie d'après la fiche. */
+function copySize(item: MediaItem): Size | null {
+  if (!shownAsImage(item) || item.ext === "gif") return null;
+  return fitScreen({ w: item.width ?? 0, h: item.height ?? 0 });
+}
+
+/** Dimensions de l'original des images tournées par MyBoard (VIEW-60), lues sur l'image elle-même au moment de la
+ *  rotation : justes même quand la fiche ne les a pas (visionneuse seule) ou les a à l'envers (VIEW-83). */
+const turnedSizes = new Map<string, Size>();
+export const turnedSize = (hash: string): Size | undefined => turnedSizes.get(hash);
+
+/** Copies tournées faites en agrandissant la copie d'avant (portrait → paysage, ou l'inverse), donc un peu floues :
+ *  l'original est demandé tout de suite (VIEW-83), et une copie nette est demandée aussitôt au fil à part. */
+const soft = new Set<string>();
+export const isSoftCopy = (hash: string) => soft.has(hash);
 
 /** Montré comme une image dans la visionneuse : les images et le PSD, rangé avec les documents (lot R7, Q55 A). */
 export const shownAsImage = (item: MediaItem) => item.kind === "image" || item.ext === "psd";
@@ -104,7 +128,8 @@ function next() {
     const job = queue.shift()!;
     busy.set(job.item.hash, job);
     worker ??= createWorker();
-    worker.postMessage({ id: job.item.hash, url: directUrl(job.item), fallback: mediaUrl(job.item), w: job.w, h: job.h });
+    const full = { w: job.item.width ?? 0, h: job.item.height ?? 0 };
+    worker.postMessage({ id: job.item.hash, url: directUrl(job.item), fallback: mediaUrl(job.item), w: job.w, full, max: screenMax() });
   }
   clearTimeout(idleTimer);
   if (busy.size === 0 && queue.length === 0) idleTimer = setTimeout(stopWorker, IDLE_MS);
@@ -124,18 +149,26 @@ function createWorker(): Worker {
     busy.delete(id);
     if (++done >= RECYCLE) stopWorker();
     const entry = entries.get(id);
-    // Copie déjà faite entre-temps (image tournée, `adoptTurned`) : elle reste.
-    if (entry?.bitmap && bitmap) {
+    // Copie déjà faite entre-temps (image tournée, `prepareTurned`) : elle reste, sauf si elle était agrandie (floue).
+    if (entry?.bitmap && bitmap && !soft.has(id)) {
       bitmap.close();
       next();
       return;
     }
     if (!entry || !bitmap) {
       bitmap?.close();
-      if (entry && !bitmap) forget(id);
-      notify(id, null);
+      // Copie agrandie déjà là (l'essai d'une copie nette a échoué) : elle reste.
+      if (!entry?.bitmap) {
+        if (entry) forget(id);
+        notify(id, null);
+      }
     } else {
+      // Copie agrandie remplacée : pas fermée, la scène affichée peut encore la redessiner (le ramasse-miettes la reprend).
+      if (!soft.delete(id)) entry.bitmap?.close();
       entry.bitmap = bitmap;
+      // Taille réelle (proportions du fichier, VIEW-83) : rarement autre que celle prévue.
+      total += bitmap.width * bitmap.height * 4 - entry.bytes;
+      entry.bytes = bitmap.width * bitmap.height * 4;
       trim();
       notify(id, bitmap);
     }
@@ -147,35 +180,89 @@ function createWorker(): Worker {
 /** Copie décodée prête d'une image (à la taille de l'écran), ou null. */
 export const readyBitmap = (id: string): ImageBitmap | null => entries.get(id)?.bitmap ?? null;
 
-/** Fichier tourné de `quarters` quarts de tour (VIEW-60, nouvelle empreinte) : sa copie est faite tout de suite à
- *  partir de celle d'avant, ou de l'original affiché, tournée ; la visionneuse la montre aussitôt au lieu de la
- *  miniature (retour 60.2). Toujours refaite : une copie gardée pour cette empreinte (un tour complet la ramène,
- *  retour 60.6) a pu être lue pendant une écriture du fichier, dans un autre sens (retour 60.8). */
-export function adoptTurned(before: MediaItem, after: MediaItem, quarters: number) {
-  const size = copySize(after);
-  if (!size) return;
+/** Temps d'attente au plus de la copie d'un fichier tourné faite par le fil à part (pas de copie d'avant). */
+const TURN_WAIT_MS = 2000;
+
+/** Pose une copie neuve (`size`) pour `item` en tête de la file du fil à part, gardée près du média affiché. */
+function queueFirst(item: MediaItem, size: Size) {
+  if (!entries.has(item.hash)) {
+    entries.set(item.hash, { bitmap: null, bytes: size.w * size.h * 4 });
+    total += size.w * size.h * 4;
+  }
+  keep.add(item.hash);
+  queue = [{ item, ...size }, ...queue.filter((j) => j.item.hash !== item.hash)];
+  next();
+}
+
+/** Fichier tourné de `quarters` quarts de tour (VIEW-60, nouvelle empreinte) : sa copie est faite avant d'afficher la
+ *  fiche à jour ; la visionneuse la montre aussitôt au lieu de la miniature (retour 60.2). Toujours refaite : une copie
+ *  gardée pour cette empreinte (un tour complet la ramène, retour 60.6) a pu être lue pendant une écriture du fichier,
+ *  dans un autre sens (retour 60.8).
+ *  VIEW-83 : dimensions prises sur l'image elle-même, pas sur la fiche (absentes en visionneuse seule : rien à l'écran
+ *  jusqu'au décodage ; à l'envers si le fichier a été tourné ailleurs : copie étirée). Jamais dessinée depuis
+ *  l'original dans la page (25 Mpx : page figée 0,6 à 0,9 s) :
+ *  - copie d'avant en mémoire, assez grande : tournée tout de suite ;
+ *  - trop petite pour le sens d'après (portrait → paysage) et original net affiché, ou pas de copie d'avant
+ *    (visionneuse seule, copie pas encore prête) : le fil à part la fait depuis le fichier tourné, attendue au plus
+ *    2 s ; l'image d'avant reste affichée, tournée, en attendant ;
+ *  - trop petite sans original affiché : agrandie (un peu floue), l'original est demandé tout de suite
+ *    (`isSoftCopy`) et une copie nette est demandée au fil à part. */
+export function prepareTurned(before: MediaItem, after: MediaItem, quarters: number): Promise<void> {
+  const odd = quarters % 2 === 1;
+  const copy = readyBitmap(before.hash);
   const shown = document.querySelector<HTMLImageElement>('[data-zone="visionneuse.image"] img[alt]:not([alt=""])');
-  const source = readyBitmap(before.hash) ?? (shown?.complete && shown.naturalWidth > 0 ? shown : null);
+  const original = shown?.complete && shown.naturalWidth > 0 ? shown : null;
+  // Dimensions de l'original d'avant : celles lues à la rotation précédente, sinon la fiche, remises aux proportions de
+  // la copie (faite avant l'écriture) ; fiche sans dimensions (visionneuse seule) : l'original affiché, sinon la copie.
+  const known = turnedSizes.get(before.hash) ?? { w: before.width ?? 0, h: before.height ?? 0 };
+  const fitted = fitToCopy(known, copy);
+  const full = fitted.w && fitted.h ? fitted : original ? { w: original.naturalWidth, h: original.naturalHeight } : { w: copy?.width ?? 0, h: copy?.height ?? 0 };
+  const turned = odd ? { w: full.h, h: full.w } : full;
+  const size = shownAsImage(after) && after.ext !== "gif" ? fitScreen(turned) : null;
+  forget(after.hash);
+  soft.delete(after.hash);
+  if (!size) return Promise.resolve();
+  turnedSizes.set(after.hash, turned);
+  // Copie d'avant trop petite pour le sens d'après (portrait → paysage) : agrandie, elle serait floue.
+  const small = copy !== null && (odd ? copy.height : copy.width) < size.w - 1;
+  // Sans copie d'avant, ou trop petite alors que l'original net est affiché : copie faite par le fil à part, attendue ;
+  // l'image d'avant (l'original, net) reste affichée, tournée, en attendant.
+  if (!copy || (small && original)) {
+    queueFirst(after, size);
+    return new Promise((done) => {
+      const timer = setTimeout(() => {
+        stop();
+        done();
+      }, TURN_WAIT_MS);
+      const stop = whenReady(after.hash, () => {
+        clearTimeout(timer);
+        stop();
+        done();
+      });
+    });
+  }
   const { w, h } = size;
-  const canvas = source ? new OffscreenCanvas(w, h) : null;
-  const ctx = canvas?.getContext("2d");
-  if (!canvas || !ctx || !source) return forget(after.hash);
+  const canvas = new OffscreenCanvas(w, h);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return Promise.resolve();
+  ctx.imageSmoothingQuality = "high";
   ctx.translate(w / 2, h / 2);
   ctx.rotate((quarters * Math.PI) / 2);
   // Après un nombre impair de quarts de tour, l'image d'avant avait les proportions inverses.
-  if (quarters % 2) ctx.drawImage(source, -h / 2, -w / 2, h, w);
-  else ctx.drawImage(source, -w / 2, -h / 2, w, h);
+  if (odd) ctx.drawImage(copy, -h / 2, -w / 2, h, w);
+  else ctx.drawImage(copy, -w / 2, -h / 2, w, h);
   const bitmap = canvas.transferToImageBitmap();
-  const old = entries.get(after.hash);
-  if (old) {
-    total -= old.bytes;
-    old.bitmap?.close();
-  }
   entries.set(after.hash, { bitmap, bytes: w * h * 4 });
   total += w * h * 4;
   keep.add(after.hash);
   notify(after.hash, bitmap);
+  // Copie d'avant agrandie : floue jusqu'à l'original, demandé tout de suite ; copie nette demandée au fil à part.
+  if (small) {
+    soft.add(after.hash);
+    queueFirst(after, size);
+  }
   trim();
+  return Promise.resolve();
 }
 
 /** Prévient quand la copie de cette image est prête (ou impossible : null) ; renvoie de quoi se désabonner. */
@@ -196,6 +283,14 @@ export function warm(items: MediaItem[], burst = false) {
   const fresh: Job[] = [];
   for (const item of items) {
     const old = entries.get(item.hash);
+    // Copie tournée agrandie (floue, `prepareTurned`) : elle reste affichable, et une copie nette est préparée.
+    if (old?.bitmap && soft.has(item.hash) && !busy.has(item.hash) && !queue.some((j) => j.item.hash === item.hash)) {
+      const size = copySize(item);
+      entries.delete(item.hash);
+      entries.set(item.hash, old);
+      if (size) fresh.push({ item, ...size });
+      continue;
+    }
     if (old) {
       // Plus récente : remise en fin de liste ; en attente de préparation : reprend sa place dans la file.
       entries.delete(item.hash);
