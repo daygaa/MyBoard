@@ -23,7 +23,7 @@
 // son icône « image introuvable » pendant la charge ou après un échec (retour 64.2).
 // Dimensions (VIEW-83) : celles de la fiche, remises aux proportions de la copie si elles les contredisent (fichier
 // tourné ailleurs : largeur et hauteur inversées), ou celles lues à la rotation (`turnedSize` : visionneuse seule,
-// sans dimensions) ; l'original, une fois chargé, a le dernier mot.
+// sans dimensions) ; l'original, une fois chargé, a le dernier mot, et corrige une fiche à l'envers (VIEW-85, fixSize.ts).
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
@@ -37,6 +37,7 @@ import { useThumbs } from "@/stores/thumbs";
 import { useViewer } from "@/stores/viewer";
 import { hideCopy, showCopy } from "./copyCanvas";
 import { fitToCopy } from "./copyFit";
+import { fixSize } from "./fixSize";
 import { canCopy, isSoftCopy, pauseCopies, readyBitmap, turnedSize, whenReady } from "./imageCache";
 import { imageMenu } from "./mediaMenus";
 import { stageThumb } from "./navigation";
@@ -245,6 +246,8 @@ export function ImageStage({ item, onClose, opening = false }: { item: MediaItem
                 .then(() => {
                   setNatural((n) => (n.w === size.w && n.h === size.h ? n : size));
                   setReveal(copyShown.current ? "instant" : "fade");
+                  // Original à l'envers de la fiche : fiche corrigée (VIEW-85).
+                  fixSize(item, size);
                 });
             }}
             className="absolute inset-0 h-full w-full"

@@ -51,7 +51,7 @@ export const runTagAction = <T>(label: string, call: () => Promise<T>) => runAct
 
 /** Tag cité, jamais coupé en fin de ligne (retour T3, point TAGM-16.3 ; GEN-22, keepWords.ts) et marqué : toute pop-in,
  *  tout menu le met en couleur (GEN-32). TOUT tag cité dans un texte passe par ici (règle de docs/DEV.md). */
-export const q = (name: string) => quoteTag(spacedTag(name));
+export const q = (name: string, categoryId?: number) => quoteTag(spacedTag(name), categoryId);
 /** « 3 médias », jamais coupé entre le nombre et le mot. */
 export const media = (n: number) => `${formatNumber(n)} ${plural(n, "média")}`;
 

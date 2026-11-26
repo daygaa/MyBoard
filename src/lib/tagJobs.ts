@@ -11,6 +11,9 @@ import { queryClient } from "./queryClient";
 
 /** Demandes envoyées dont la réponse n'est pas encore arrivée : la fin d'un travail ne doit pas les oublier. */
 let inFlight = 0;
+/** Fin d'un travail arrivée avant la réponse d'une demande : relecture faite quand la dernière revient (TAGM-31 ; sans
+ *  elle, les tags restaient cachés jusqu'au rechargement de la page, et un tag recréé qui reprend leur numéro aussi). */
+let lateRefresh: (() => Promise<unknown>) | null = null;
 /** Dernière relecture de la corbeille pendant un travail (au plus une par seconde : elle peut avoir 13 000 lignes). */
 let trashRead = 0;
 
@@ -40,6 +43,11 @@ export async function queueTagJob<T>(hideNow: () => void, call: () => Promise<T>
     return result;
   } finally {
     inFlight -= 1;
+    if (inFlight === 0 && lateRefresh) {
+      const refresh = lateRefresh;
+      lateRefresh = null;
+      void sync().then(refresh);
+    }
   }
 }
 
@@ -77,7 +85,11 @@ export function watchTagJobs(refresh: () => Promise<unknown>) {
     useTagJobs.setState({ progress: null, since: 0 });
     // Tout est fait : plus rien n'est caché (sauf une demande partie entre-temps), puis tout est relu (ce qui est déjà
     // affiché a perdu les tags cachés : rien ne réapparaît entre-temps ; un tag que le travail n'a pas pu traiter revient).
-    void (inFlight === 0 ? sync() : Promise.resolve()).then(refresh);
+    if (inFlight === 0) void sync().then(refresh);
+    else {
+      lateRefresh = refresh;
+      void refresh();
+    }
   });
   void stop.then(() => sync());
   return stop;

@@ -177,8 +177,8 @@ export function GroupForm({ tags, tagOf }: { tags: ManagedTag[]; tagOf: (id: num
           pillKey={(c) => c.name}
           // Un tag existant seulement (retour T3, point TAGM-15.23).
           resolve={async (raw) => {
-            const tag = await resolveExisting(raw);
-            if (!tag) setUnknown(`« ${displayTag(normalizeTag(raw))} » n'est pas un tag : le tag principal doit être un tag existant.`);
+            const { tag, missing } = await resolveExisting(raw);
+            if (missing) setUnknown(`« ${displayTag(normalizeTag(raw))} » n'est pas un tag : le tag principal doit être un tag existant.`);
             return tag ? { name: tag.name, id: tag.id } : null; // forme écrite (useTagResolver)
           }}
           toItem={(tag) => chip({ name: writtenName(tag), id: tag.id })}

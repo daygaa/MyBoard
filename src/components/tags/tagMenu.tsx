@@ -98,7 +98,8 @@ export function termMenu(term: string, tag: TagInfo | null | undefined, categori
     // Comme la croix de la pastille et le menu du nom de fichier (SRCH-26) : ce seul terme (CTX-12).
     { label: "Retirer de la recherche", run: () => removeTerm(term) },
     "separator",
-    copyTag(prefix ? `${name}*` : name),
+    // Forme écrite du tag désigné : « cat » d'avant un doublon copie « cat##1 » (TAGM-30).
+    copyTag(prefix ? `${name}*` : exact ? writtenName(exact) : name),
     renameEntry(exact),
     categoryEntry(exact, categories),
     "separator",

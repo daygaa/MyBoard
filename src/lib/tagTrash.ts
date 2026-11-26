@@ -17,9 +17,11 @@ export async function offerRestore(name: string, category: number | null = null)
   if (!found || (category !== null && found.categoryId !== category)) return "absent";
   const rules = `${formatNumber(found.rules)} ${plural(found.rules, "règle de parents", "règles de parents")}`;
   const synonyms = `${formatNumber(found.synonyms)} ${plural(found.synonyms, "synonyme")}`;
+  // Couleur de la catégorie du tag de la corbeille, pas celle d'un autre tag du même nom (TAGM-33).
+  const cited = q(found.name, found.categoryId ?? undefined);
   const yes = await ask({
-    title: `Voulez-vous restaurer ${q(found.name)} ?`,
-    message: `${q(found.name)} a été déplacé dans la corbeille, il était lié à ${media(found.media)}, ${rules} et avait ${synonyms}, voulez-vous le restaurer ?`,
+    title: `Voulez-vous restaurer ${cited} ?`,
+    message: `${cited} a été déplacé dans la corbeille, il était lié à ${media(found.media)}, ${rules} et avait ${synonyms}, voulez-vous le restaurer ?`,
     confirmLabel: "Oui",
     cancelLabel: "Non",
     // La restauration est attendue ci-dessous (la pop-in commune lance `run` sans l'attendre).

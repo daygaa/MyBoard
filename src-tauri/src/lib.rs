@@ -191,6 +191,7 @@ pub fn run() {
             media::open_media,
             media::copy_media,
             media::rotate::rotate_media,
+            media::dims::fix_media_size,
             display::screen_dpi,
             fullscreen::set_viewer_fullscreen,
             media::set_media_notes,

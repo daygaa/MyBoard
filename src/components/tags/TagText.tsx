@@ -9,7 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { useCategories } from "@/hooks/useCategories";
 import { api } from "@/lib/api";
-import { TAG_MARK, keepQuoted, quote, whole } from "@/lib/keepWords";
+import { CATEGORY_MARK, TAG_MARK, keepQuoted, quote, whole } from "@/lib/keepWords";
 import { displayTag, normalizeTag } from "@/lib/tags";
 
 /** Nom fusionné cité : gris plus clair que le texte des pop-ins (#8b8d96), pour ne pas s'y confondre (retour 32.1). */
@@ -22,11 +22,19 @@ const MARKED = new RegExp(`(«${SPACE}${TAG_MARK}[^«»${TAG_MARK}]*${TAG_MARK}$
 const INNER = new RegExp(`^«${SPACE}${TAG_MARK}(.*)${TAG_MARK}${SPACE}»$`);
 
 function CitedTag({ inner }: { inner: string }) {
+  // Catégorie donnée par `q(nom, catégorie)` (tag de la corbeille, TAGM-33) : sa couleur, sans chercher le nom.
+  const [cited, category] = inner.split(CATEGORY_MARK);
   // Passé par `quote()` : espaces et traits d'union insécables, rendus ordinaires pour retrouver le tag.
-  const plain = inner.replace(/‑/g, "-").replace(/ /g, " ").trim();
+  const plain = cited.replace(/‑/g, "-").replace(/ /g, " ").trim();
   const name = normalizeTag(plain);
-  const { data: tag } = useQuery({ queryKey: ["tag", name], queryFn: () => api.findTag(name), enabled: name !== "", staleTime: 30_000 });
+  const { data: tag } = useQuery({ queryKey: ["tag", name], queryFn: () => api.findTag(name), enabled: name !== "" && category === undefined, staleTime: 30_000 });
   const { color } = useCategories();
+  if (category !== undefined)
+    return (
+      <span data-zone="tag-cite" className="font-mono" style={{ color: color(Number(category)) }}>
+        {whole(displayTag(plain))}
+      </span>
+    );
   if (!tag) return <>{quote(plain)}</>;
   const merged = tag.alias !== undefined && normalizeTag(tag.alias) !== normalizeTag(tag.name);
   return (

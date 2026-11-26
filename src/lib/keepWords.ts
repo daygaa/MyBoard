@@ -17,12 +17,18 @@ export const quote = (text: string) => `«${NBSP}${whole(text)}${NBSP}»`;
  *  elle dit à toute pop-in et à tout menu que ce « nom » est un tag : couleur de sa catégorie, police du gestionnaire,
  *  sans guillemets (`TagText`). */
 export const TAG_MARK = "\u2063";
+/** Marque invisible suivie du num\u00e9ro d'une cat\u00e9gorie, dans un tag cit\u00e9 qu'il ne faut pas chercher par son nom (tag de
+ *  la corbeille : un autre tag du m\u00eame nom existe peut-\u00eatre, TAGM-33) : `TagText` lui donne la couleur de celle-ci. */
+export const CATEGORY_MARK = "\u2064";
+const CATEGORY_IN_TEXT = new RegExp(`${CATEGORY_MARK}\\d+`, "g");
 
 /** Texte sans les marques des tags cités (bulle d'aide `title`, qui n'est pas mise en forme). */
-export const unmarked = (text: string) => text.replaceAll(TAG_MARK, "");
+export const unmarked = (text: string) => text.replace(CATEGORY_IN_TEXT, "").replaceAll(TAG_MARK, "");
 
 /** « tag » marqué, jamais coupé. */
-export const quoteTag = (name: string) => `«${NBSP}${TAG_MARK}${whole(name)}${TAG_MARK}${NBSP}»`;
+// `categoryId` : couleur de cette catégorie, le nom n'est pas cherché (TAGM-33).
+export const quoteTag = (name: string, categoryId?: number) =>
+  `«${NBSP}${TAG_MARK}${whole(name)}${categoryId === undefined ? "" : `${CATEGORY_MARK}${categoryId}`}${TAG_MARK}${NBSP}»`;
 
 /** Texte d'une pop-in (message du cœur Rust, d'une erreur…) : chaque « … » d'un bloc, ponctuation double attachée au
  *  mot qui la précède. */

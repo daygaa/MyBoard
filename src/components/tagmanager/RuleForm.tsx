@@ -32,7 +32,9 @@ export type Picked = { id: number | null; name: string; alias?: string; category
 /** Tag désigné par un texte tapé : existant (ou tag principal d'un tag fusionné). Pour un nom qui n'est pas un
  *  tag : `resolve` le crée après la pop-in « Créer un nouveau tag » ; `resolveLater` ouvre la même pop-in mais
  *  garde le tag à créer avec la règle ou le groupe (retour T3, point TAGM-15.24) ; `resolveExisting` le refuse
- *  (`null` : « Tag principal » et « Enfant » veulent un tag existant, point TAGM-15.23). */
+ *  (`tag` vide : « Tag principal » et « Enfant » veulent un tag existant, point TAGM-15.23) ; `missing` : vrai pour
+ *  un nom qui n'est pas un tag, pas pour un nom en double écrit seul ni un numéro qui n'existe pas (l'éclat des
+ *  propositions suffit : pas de « n'est pas un tag » trompeur, TAGM-32). */
 export function useTagResolver() {
   const [pending, setPending] = useState<{ name: string; later: boolean; done: (tag: Picked | null) => void } | null>(null);
   // Formes écrites (« nom##N » pour un nom en double, TAGM-28) ; `open` : nom en double écrit seul ou numéro qui
@@ -52,7 +54,10 @@ export function useTagResolver() {
     const { name, found, open } = await find(text);
     return name && !open ? (found ?? (await ask(name, true))) : null;
   };
-  const resolveExisting = async (text: string): Promise<Named | null> => (await find(text)).found;
+  const resolveExisting = async (text: string): Promise<{ tag: Named | null; missing: boolean }> => {
+    const { name, found, open } = await find(text);
+    return { tag: found, missing: !!name && !found && !open };
+  };
   const dialog = (
     <CreateTagDialog
       name={pending?.name ?? null}
@@ -124,8 +129,8 @@ export function RuleForm({ zone, placeholders, onAdd, tags, tagOf, className, sa
   // n'est créé qu'avec la règle (retour T3, points TAGM-15.23 et TAGM-15.24).
   const pick = async (raw: string, existing: boolean) => {
     if (!existing) return resolveLater(raw);
-    const tag = await resolveExisting(raw);
-    if (!tag) setError(`« ${displayTag(normalizeTag(raw))} » n'est pas un tag : choisissez un tag existant.`);
+    const { tag, missing } = await resolveExisting(raw);
+    if (missing) setError(`« ${displayTag(normalizeTag(raw))} » n'est pas un tag : choisissez un tag existant.`);
     return tag;
   };
   const field = (pills: Pills<Picked>, part: string, placeholder: string, other: Picked | undefined) => (

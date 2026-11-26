@@ -5,8 +5,10 @@
 //! directement par WebView2 pour les images (`direct.rs`, VIEW-53). L'image elle-même (copie, fond
 //! d'écran, capture d'une vidéo) : `picture.rs`. Sous-titres (VIEW-52) : `subtitles.rs` ; GIF lus par
 //! le lecteur vidéo (VIEW-54) : `gif.rs`. Rotation de ± 90° (VIEW-60) : `rotate/`.
+//! Fiche aux dimensions à l'envers corrigée d'après le fichier (VIEW-85) : `dims.rs`.
 
 mod clipboard;
+pub mod dims;
 pub mod direct;
 pub mod file_lock;
 pub mod gif;

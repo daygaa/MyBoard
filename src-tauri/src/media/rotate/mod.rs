@@ -102,7 +102,8 @@ fn rotate_library(state: &AppState, id: i64, quarters: u8) -> Result<MediaItem, 
         None => false,
     };
     if written {
-        after_write(state, id, &path, (&hash, original.as_deref()), quarters, write)?;
+        let shown = super::dims::shown_size(&path, &ext.to_lowercase());
+        after_write(state, id, &path, (&hash, original.as_deref()), (quarters, shown), write)?;
     } else if quarters > 0 {
         state
             .db
@@ -115,14 +116,15 @@ fn rotate_library(state: &AppState, id: i64, quarters: u8) -> Result<MediaItem, 
     items.into_iter().next().ok_or_else(|| failure("Média introuvable dans la bibliothèque."))
 }
 
-/// Fichier tourné : nouvelle empreinte, poids, date de modification, largeur et hauteur échangées ; miniatures tournées.
-/// Un autre média ayant déjà exactement ce contenu (copie déjà tournée) : le fichier est remis comme avant.
+/// Fichier tourné : nouvelle empreinte, poids, date de modification, largeur et hauteur lues sur le fichier (`shown`,
+/// VIEW-85 : une fiche à l'envers est corrigée), ou échangées si son format ne les dit pas sûrement ; miniatures
+/// tournées. Un autre média ayant déjà exactement ce contenu (copie déjà tournée) : le fichier est remis comme avant.
 fn after_write(
     state: &AppState,
     id: i64,
     path: &Path,
     (old, original): (&str, Option<&str>),
-    quarters: u8,
+    (quarters, shown): (u8, Option<(i64, i64)>),
     write: Option<fn(&Path, u8) -> anyhow::Result<()>>,
 ) -> Result<(), OpenFailure> {
     let hash = versions::hash_file_parallel(path)?;
@@ -132,11 +134,12 @@ fn after_write(
         let mut db = state.db.lock().unwrap();
         let tx = db.transaction().map_err(failure)?;
         let updated = tx.execute(
-            // Largeur et hauteur échangées seulement après un nombre impair de quarts de tour (pas après un demi-tour).
+            // Sans dimensions lues : échangées seulement après un nombre impair de quarts de tour (pas après un demi-tour).
             "UPDATE media SET hash = ?1, size = ?2, file_modified_at = ?3,
-                 width = CASE WHEN ?5 % 2 = 1 THEN height ELSE width END, height = CASE WHEN ?5 % 2 = 1 THEN width ELSE height END
+                 width = COALESCE(?6, CASE WHEN ?5 % 2 = 1 THEN height ELSE width END),
+                 height = COALESCE(?7, CASE WHEN ?5 % 2 = 1 THEN width ELSE height END)
              WHERE id = ?4",
-            params![hash, meta.len() as i64, modified, id, quarters],
+            params![hash, meta.len() as i64, modified, id, quarters, shown.map(|s| s.0), shown.map(|s| s.1)],
         );
         match updated {
             Err(rusqlite::Error::SqliteFailure(e, _)) if e.code == ErrorCode::ConstraintViolation => Ok(false),
@@ -164,4 +167,26 @@ fn after_write(
         state.thumbs.wake();
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    /// VIEW-85 : dimensions lues sur le fichier tourné, étiquette d'orientation comprise (pas celles de la fiche).
+    #[test]
+    fn dimensions_lues_sur_le_fichier() {
+        let dir = std::env::temp_dir().join(format!("myboard-dims-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.jpg");
+        image::RgbImage::from_pixel(4, 2, image::Rgb([200, 10, 10])).save(&path).unwrap();
+        let shown = || super::super::dims::shown_size(&path, "jpg");
+        assert_eq!(shown(), Some((4, 2)));
+        super::orientation::turn_jpeg(&path, 1).unwrap();
+        assert_eq!(shown(), Some((2, 4)), "quart de tour : à l'envers");
+        super::orientation::turn_jpeg(&path, 2).unwrap();
+        assert_eq!(shown(), Some((2, 4)), "demi-tour de plus : toujours à l'envers");
+        super::orientation::turn_jpeg(&path, 1).unwrap();
+        assert_eq!(shown(), Some((4, 2)), "tour complet : droite");
+        assert_eq!(super::super::dims::shown_size(&path, "cr2"), None, "RAW : pas lu");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

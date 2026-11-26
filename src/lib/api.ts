@@ -465,6 +465,8 @@ export const api = {
   /** Quart de tour (VIEW-60) : écrit dans le fichier (JPEG, TIFF, DNG, MP4, MOV) ou à l'affichage ; fiche à jour. */
   /** `quarters` : quarts de tour dans le sens horaire, 1 à 3 (VIEW-60, retour 60.7 : écrits d'un coup). */
   rotateMedia: (id: number, quarters: number) => invoke<MediaItem>("rotate_media", { id, quarters }),
+  /** Original décodé à l'envers de la fiche (VIEW-85) : fiche corrigée et renvoyée ; `null` si rien n'a changé. */
+  fixMediaSize: (id: number, hash: string, width: number, height: number) => invoke<MediaItem | null>("fix_media_size", { id, hash, width, height }),
   // Visionneuse seule (VIEW-61) : fichiers du dossier (hors bibliothèque : numéros négatifs) ; GEN-34.
   // Le média tout de suite ; ouverte depuis la grille (Q85 B) : sa liste et la place du média.
   soloOpen: () => invoke<{ item: MediaItem; grid: SoloGrid | null }>("solo_open"),

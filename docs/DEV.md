@@ -51,7 +51,8 @@ Documents de référence :
 - raccourcis : tous dans `src/lib/shortcuts.ts`, lettres des mots anglais, affichés dans les bulles et les menus ;
 - visionneuse : tout nouvel élément flottant va dans `KEEP_SHOWN` (`src/components/viewer/viewerChrome.ts`, VIEW-48) ;
 - tag cité dans un texte (pop-in, menu, message d'erreur) : toujours `q(nom)` (`src/lib/tagRules.ts`), jamais « … »
-  écrit à la main ; côté Rust : `« \u{2063}{nom}\u{2063} »`. `q()` le marque : `Modal` (titre, texte), `ConfirmDialog`,
+  écrit à la main (tag hors de la liste des tags, comme celui de la corbeille : `q(nom, catégorie)`, couleur de cette
+  catégorie, TAGM-33) ; côté Rust : `« \u{2063}{nom}\u{2063} »`. `q()` le marque : `Modal` (titre, texte), `ConfirmDialog`,
   la pop-in d'erreur et les menus le mettent en couleur d'office ; un texte écrit en JSX passe par `<TagText text=… />`
   (GEN-32).
 

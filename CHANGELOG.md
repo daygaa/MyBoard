@@ -3,6 +3,20 @@
 Format : une entrée par tâche livrée, la plus récente en haut. Les IDs renvoient à `docs/SPEC.md`.
 La colonne « Backup » renvoie au dossier `Backups/vX` correspondant.
 
+## Lot R10, 3e tour : copie de la pastille, tags restaurés visibles, fiche corrigée d'après le fichier (26/11/2026) — Backup v166
+
+SPEC : TAGM-30 `[~]`, TAGM-31 `[~]`, TAGM-32 `[~]`, TAGM-33 `[~]`, VIEW-85 `[~]`.
+
+- « Copier le tag » d'une pastille de recherche copie la forme écrite du tag (« cat##1 » pour un « cat » posé avant
+  qu'un autre « cat » existe).
+- Un tag mis à la corbeille, restauré ou recréé ne reste plus caché ni grisé jusqu'au rechargement de la page
+  (tableau du gestionnaire, propositions, pastille, menus, avis « existe déjà dans … »).
+- Formulaires des synonymes et des parents : plus de « n'est pas un tag » pour un nom en double écrit seul ou un
+  numéro qui n'existe pas.
+- « Voulez-vous restaurer … ? » : le nom a la couleur de la catégorie du tag de la corbeille.
+- Une fiche aux dimensions à l'envers (fichier tourné ailleurs) est corrigée à l'ouverture de l'image et à sa
+  rotation.
+
 ## Lot R10, 2e tour : rotation sans image étirée, Échap sur une image zoomée, éclat des propositions (25/11/2026) — Backup v165
 
 SPEC : VIEW-83 `[~]`, VIEW-84 `[~]`, TAGM-29 `[~]`, TAGM-30 `[~]`.
