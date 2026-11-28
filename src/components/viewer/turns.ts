@@ -2,7 +2,8 @@
 // chaque répétition de la touche, sans limite, retour 60.9) ; le fichier est écrit une seule fois, 0,5 s après la
 // dernière rotation, avec tous les quarts de tour d'un coup (retours 60.7 et 60.10, réponses Q66 C et Q67 A) : un tour
 // complet n'écrit rien. Visionneuse fermée ou fenêtre quittée avant : écrit tout de suite. Pendant l'écriture, l'image
-// reste tournée à l'écran ; la fiche à jour (nouvelle empreinte) prend ensuite sa place.
+// reste tournée à l'écran ; la fiche à jour (nouvelle empreinte) prend ensuite sa place (image : l'original déjà
+// affiché reste, tourné, VIEW-88).
 
 import { create } from "zustand";
 
@@ -30,6 +31,13 @@ export const useTurnsAhead = (id: number) => useTurns((s) => s.ahead[id] ?? 0);
 
 /** Une rotation de ce média est en cours d'écriture : ses adresses d'avant peuvent ne plus répondre (nouvelle empreinte). */
 export const writingTurns = (id: number) => useTurns.getState().writing[id] === true;
+
+/** Rotation de ce média pas encore écrite, ou en cours d'écriture : l'adresse d'avant peut déjà servir le fichier tourné
+ *  (VIEW-87). */
+export function turnPending(id: number): boolean {
+  const s = useTurns.getState();
+  return (s.ahead[id] ?? 0) !== 0 || s.writing[id] === true;
+}
 
 const mod4 = (n: number) => ((n % 4) + 4) % 4;
 
@@ -102,8 +110,13 @@ function write(id: number, quarters: number) {
     if (before && updated && turned) {
       // La visionneuse recharge le média : copie de l'image déjà tournée (sans repasser par la miniature, retour
       // 60.2) ; vidéo en pause : elle le reste (retour 60.3).
-      await prepareTurned(before, updated, quarters);
+      // Original net à l'écran : la scène reste, avec son image tournée (VIEW-88) ; sinon, nouvelle scène.
+      if (await prepareTurned(before, updated, quarters)) {
+        keptScenes.set(updated.hash, { key: sceneOf(before), quarters: mod4(keptTurns(before.hash) + quarters) });
+      } else keptScenes.delete(updated.hash);
       if (document.querySelector<HTMLVideoElement>('[data-zone="visionneuse.video"] video')?.paused) pausedTurn = { id, hash: updated.hash };
+      // La scène du fichier tourné reprend le zoom de celle d'avant (VIEW-86).
+      rewritten = { id, hash: updated.hash };
     }
     // Échec : l'image revient à son vrai sens. Réussite : ces quarts de tour sont maintenant dans la fiche.
     useTurns.setState((s) => {
@@ -124,4 +137,19 @@ let pausedTurn: { id: number; hash: string } | null = null;
 export const startsPaused = (item: MediaItem) => pausedTurn?.id === item.id && pausedTurn.hash === item.hash;
 export function clearStartsPaused(item: MediaItem) {
   if (startsPaused(item)) pausedTurn = null;
+}
+
+/** Scènes gardées après une rotation écrite, l'original net étant à l'écran (VIEW-88, réponse Q127 A) : par empreinte
+ *  d'après, la clé de la scène (Viewer.tsx) et les quarts de tour écrits depuis l'empreinte de départ de la scène. La
+ *  scène garde l'image décodée avant la rotation (mêmes pixels : seule l'étiquette d'orientation change) et la tourne. */
+const keptScenes = new Map<string, { key: string; quarters: number }>();
+export const sceneOf = (item: MediaItem) => keptScenes.get(item.hash)?.key ?? item.hash;
+export const keptTurns = (hash: string) => keptScenes.get(hash)?.quarters ?? 0;
+
+/** Scène qui remplace celle du même média une fois sa rotation écrite (nouvelle empreinte) : elle reprend son zoom
+ *  (VIEW-86 ; images et vidéos, réponse Q126 A). */
+let rewritten: { id: number; hash: string } | null = null;
+export const replacesTurned = (item: MediaItem) => rewritten?.id === item.id && rewritten.hash === item.hash;
+export function clearReplacesTurned(item: MediaItem) {
+  if (replacesTurned(item)) rewritten = null;
 }

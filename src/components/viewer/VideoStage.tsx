@@ -33,7 +33,7 @@ import { usePreviewReady } from "@/stores/previews";
 import { useViewer } from "@/stores/viewer";
 
 import { useBurstLight } from "./burst";
-import { clearStartsPaused, startsPaused, useTurnsAhead } from "./turns";
+import { clearReplacesTurned, clearStartsPaused, replacesTurned, startsPaused, useTurnsAhead } from "./turns";
 import { videoMenu } from "./mediaMenus";
 import { stageThumb } from "./navigation";
 import { PlayerBadge, SPEED_BADGE_MS, usePlayerBadge } from "./PlayerBadge";
@@ -144,7 +144,14 @@ export function VideoStage({ item, onClose, fallback }: { item: MediaItem; onClo
   // Quarts de tour affichés, pas encore dans la fiche (R maintenu, retour 60.7) compris.
   const turns = (turnsOf(item) + useTurnsAhead(item.id)) % 4;
   const shown = turns % 2 ? { w: natural.h, h: natural.w } : natural;
-  const { view, zoomed, animate, handlers, reset, controls, stage } = useZoom(stageRef, shown, onClose, () => !waiting && toggle(videoRef.current));
+  // Ajusté dès la rotation ; scène du fichier tourné (MP4, MOV, 3GP) : zoom d'avant repris (VIEW-86, Q126 A).
+  const [resume] = useState(() => replacesTurned(item));
+  useEffect(() => clearReplacesTurned(item), [item]);
+  const { view, zoomed, animate, handlers, reset, controls, stage } = useZoom(stageRef, shown, onClose, () => !waiting && toggle(videoRef.current), {
+    id: item.id,
+    turns,
+    resume,
+  });
   const frame = useFrameDuration(videoRef);
   const badge = usePlayerBadge();
   const showBadge = badge.show;

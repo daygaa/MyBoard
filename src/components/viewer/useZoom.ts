@@ -11,6 +11,8 @@
 // Au niveau « Adapter » de la zone, par n'importe quel chemin (molette, menu, A, ou zone qui change), le
 // média est adapté : il le reste quand la zone change (touche F, fenêtre), comme « ajusté », sans
 // transition (elle n'est que pour le clic, le menu et la touche A).
+// Rotation (VIEW-86, images et vidéos) : retour à l'ajusté au moment même où le média tourne ; une fois la rotation
+// écrite dans le fichier (nouvelle empreinte, nouvelle scène), la scène du fichier tourné reprend le zoom d'avant.
 
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type RefObject } from "react";
 
@@ -92,20 +94,39 @@ function useStageSize(ref: RefObject<HTMLDivElement | null>): Size {
   return size;
 }
 
+/** Rotation du média (VIEW-86) : `turns`, quarts de tour affichés ; `resume` : scène qui remplace celle du même média
+ *  une fois sa rotation écrite (turns.ts `replacesTurned`). */
+export type TurnZoom = { id: number; turns: number; resume: boolean };
+
+/** Zoom de la dernière scène affichée : repris par la scène du fichier tourné (VIEW-86). */
+let lastZoom: { id: number; zoom: Zoom } | null = null;
+
 /** `onContentClick` : action d'un clic sur le contenu à la place du zoom (vidéos : lecture / pause). */
 export function useZoom(
   stageRef: RefObject<HTMLDivElement | null>,
   img: Size,
   onBackgroundClose: () => void,
   onContentClick?: () => void,
+  turn?: TurnZoom,
 ) {
   const stage = useStageSize(stageRef);
   const minScale = fitScale(img, stage);
   const adapt = adaptScale(img, stage);
   /** « Adapter » utile : plus grand que « ajusté » (petit média) et atteint à 800 % au plus (ZOOM-12, VIEW-71). */
   const canAdapt = adapt > minScale + EPS && adapt <= MAX_ZOOM + EPS;
-  const [zoom, setZoom] = useState<Zoom>(FIT);
+  const [zoom, setZoom] = useState<Zoom>(() => (turn?.resume && lastZoom?.id === turn.id ? lastZoom.zoom : FIT));
   const [animate, setAnimate] = useState(false);
+  // Le média tourne à l'écran : ajusté tout de suite, sans transition (VIEW-86 ; avant, seulement à l'écriture).
+  const [seenTurns, setSeenTurns] = useState(turn?.turns);
+  if (turn && turn.turns !== seenTurns) {
+    setSeenTurns(turn.turns);
+    setZoom(FIT);
+    setAnimate(false);
+  }
+  const turnId = turn?.id;
+  useEffect(() => {
+    if (turnId !== undefined) lastZoom = { id: turnId, zoom };
+  }, [turnId, zoom]);
   const adapted = zoom.mode === "adapt" && canAdapt;
   // Zoom libre arrivé au niveau « Adapter » parce que la zone a changé (plein écran quitté…) : adapté
   // (VIS.2.1).

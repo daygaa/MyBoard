@@ -3,6 +3,16 @@
 Format : une entrée par tâche livrée, la plus récente en haut. Les IDs renvoient à `docs/SPEC.md`.
 La colonne « Backup » renvoie au dossier `Backups/vX` correspondant.
 
+## Lot R10, 4e tour : rotation d'une image zoomée, rotation sans image floue ni étirée (28/11/2026) — Backup v167
+
+SPEC : VIEW-86 `[~]`, VIEW-87 `[~]`, VIEW-88 `[~]` ; VIEW-89 reste `[ ]` (correction essayée, retirée : elle cassait autre chose).
+
+- Une image ou une vidéo zoomée qu'on tourne revient à l'ajusté au moment même de la rotation ; un zoom fait juste
+  après reste en place une fois la rotation écrite dans le fichier.
+- Tourner une image tout de suite après l'avoir ouverte ne l'affiche plus étirée puis couchée.
+- Tourner une image déjà nette ne la fait plus passer par une version moins nette : la même image reste, tournée.
+  Tournée dans la première seconde, sa copie est refaite depuis le fichier tourné (plus de copie d'une copie).
+
 ## Lot R10, 3e tour : copie de la pastille, tags restaurés visibles, fiche corrigée d'après le fichier (26/11/2026) — Backup v166
 
 SPEC : TAGM-30 `[~]`, TAGM-31 `[~]`, TAGM-32 `[~]`, TAGM-33 `[~]`, VIEW-85 `[~]`.

@@ -18,14 +18,16 @@
 // la taille de l'écran ou original) ; les voisines (1 avant, 2 après) sont décodées d'avance comme toute image.
 // Fiche de la grille lue avant la fin de la miniature : dimensions reprises de `thumbs-ready` ou de l'aperçu (VIEW-64).
 // Rotation d'affichage (VIEW-60) : tout ce qui précède est posé dans un cadre tourné d'un ou plusieurs quarts de tour,
-// ceux de la fiche plus ceux pas encore écrits (R maintenu, retour 60.7, turns.ts).
+// ceux de la fiche plus ceux pas encore écrits (R maintenu, retour 60.7, turns.ts). Original pas encore affiché quand
+// l'image tourne : demande annulée, chargement ignoré (VIEW-87) ; zoom remis à l'ajusté à la rotation (VIEW-86).
+// Rotation écrite avec l'original net à l'écran : la scène reste, son image tournée (VIEW-88, turns.ts `keptScenes`).
 // Aucune image montrée avant d'être chargée (aperçu du RAW, miniature, original) : sinon le moteur dessine un cadre et
 // son icône « image introuvable » pendant la charge ou après un échec (retour 64.2).
 // Dimensions (VIEW-83) : celles de la fiche, remises aux proportions de la copie si elles les contredisent (fichier
 // tourné ailleurs : largeur et hauteur inversées), ou celles lues à la rotation (`turnedSize` : visionneuse seule,
 // sans dimensions) ; l'original, une fois chargé, a le dernier mot, et corrige une fiche à l'envers (VIEW-85, fixSize.ts).
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { THUMB, directUrl, isCameraRaw, jpegUrl, mediaUrl, rawPreviewUrl, turnsOf, type MediaItem } from "@/lib/api";
 import { myboardDefault } from "@/components/solo/solo";
@@ -38,13 +40,15 @@ import { useViewer } from "@/stores/viewer";
 import { hideCopy, showCopy } from "./copyCanvas";
 import { fitToCopy } from "./copyFit";
 import { fixSize } from "./fixSize";
-import { canCopy, isSoftCopy, pauseCopies, readyBitmap, turnedSize, whenReady } from "./imageCache";
+import { canCopy, pauseCopies, readyBitmap, turnedSize, whenReady } from "./imageCache";
 import { imageMenu } from "./mediaMenus";
 import { stageThumb } from "./navigation";
-import { useTurnsAhead, writingTurns } from "./turns";
+import { clearReplacesTurned, keptTurns, replacesTurned, turnPending, useTurnsAhead, writingTurns } from "./turns";
 import { Centered, UnreadableCard } from "./UnreadableCard";
 import { ANIM_MS, useZoom, type Size } from "./useZoom";
 import { ZoomBadge } from "./ZoomBadge";
+
+const mod4 = (n: number) => ((n % 4) + 4) % 4;
 
 /** Temps passé sur une image avant d'en demander l'original (sans zoom). */
 const DWELL_MS = 1000;
@@ -54,8 +58,14 @@ const FADE_MS = 150;
 /** `opening` : image ouverte depuis la grille (pas encore de flèche) : sans copie prête, son original est demandé
  *  tout de suite, seul (les copies attendent qu'il soit affiché) : mesuré, nette en ~0,4 s au lieu de 0,63 s
  *  pour la copie, faite en même temps que celles des voisines. */
-export function ImageStage({ item, onClose, opening = false }: { item: MediaItem; onClose: () => void; opening?: boolean }) {
+export function ImageStage({ item: current, onClose, opening = false }: { item: MediaItem; onClose: () => void; opening?: boolean }) {
   const stageRef = useRef<HTMLDivElement>(null);
+  // Scène gardée après une rotation écrite, l'original net à l'écran (VIEW-88, Q127 A) : `item` reste la fiche du
+  // fichier affiché (d'avant la rotation : mêmes pixels), `extra` les quarts de tour écrits depuis ; menus et fiche à
+  // jour : `current`.
+  const [first] = useState(current);
+  const item = current.hash === first.hash ? current : first;
+  const extra = mod4(keptTurns(current.hash) - keptTurns(item.hash));
   // Copie décodée : prête à l'ouverture (affichée sans attendre), ou attendue.
   const [bitmap, setBitmap] = useState(() => readyBitmap(item.hash));
   const [copyPossible] = useState(() => canCopy(item));
@@ -76,10 +86,12 @@ export function ImageStage({ item, onClose, opening = false }: { item: MediaItem
   useEffect(() => {
     if (bitmap) setNatural((n) => fitToCopy(n, bitmap));
   }, [bitmap]);
-  // Fichier hors bibliothèque (visionneuse seule, VIEW-61) : ses dimensions pour la barre d'infos.
+  // Fichier hors bibliothèque (visionneuse seule, VIEW-61) : ses dimensions pour la barre d'infos (tourné depuis : celles
+  // du fichier tourné).
+  const [fileW, fileH] = extra % 2 ? [natural.h, natural.w] : [natural.w, natural.h];
   useEffect(() => {
-    if (item.id < 0 && natural.w > 0) useViewer.setState({ natural: { id: item.id, w: natural.w, h: natural.h } });
-  }, [item.id, natural.w, natural.h]);
+    if (item.id < 0 && fileW > 0) useViewer.setState({ natural: { id: item.id, w: fileW, h: fileH } });
+  }, [item.id, fileW, fileH]);
   const [lateW, lateH] = [update?.width ?? 0, update?.height ?? 0];
   useEffect(() => {
     if (lateW && lateH) setNatural((n) => (n.w > 0 ? n : { w: lateW, h: lateH }));
@@ -88,26 +100,30 @@ export function ImageStage({ item, onClose, opening = false }: { item: MediaItem
   const [reveal, setReveal] = useState<"instant" | "fade" | null>(null);
   /** Original opaque à l'écran : la copie ou la miniature, dessous, peut partir. */
   const [covered, setCovered] = useState(false);
-  /** Original demandé : pas de copie possible, ouverture sans copie prête, copie tournée agrandie (floue, VIEW-83),
-   *  1 s passée sur l'image, ou zoom. */
-  const [wantOriginal, setWantOriginal] = useState(!copyPossible || (opening && bitmap === null) || isSoftCopy(item.hash));
+  // Scène du fichier tourné, qui remplace celle d'avant : elle reprend son zoom (VIEW-86).
+  const [resume] = useState(() => replacesTurned(current));
+  useEffect(() => clearReplacesTurned(current), [current]);
+  /** Original demandé : pas de copie possible, ouverture sans copie prête, 1 s passée sur l'image, ou zoom. */
+  const [wantOriginal, setWantOriginal] = useState(!copyPossible || (opening && bitmap === null));
   /** Adresse de l'original : lu directement, par `media://`, ou converti en JPEG (fenêtre qui ne sait pas l'afficher). */
   const [source, setSource] = useState<"direct" | "media" | "jpeg">("direct");
   // Ouverture sans copie prête : les copies (voisines comprises) attendent que l'original soit affiché.
   const [openingAlone] = useState(opening && bitmap === null && copyPossible);
   /** Original illisible : la copie reste l'image nette. */
   const [broken, setBroken] = useState(false);
-  const holding = openingAlone && !reveal && !broken;
+  // Rotation d'affichage (VIEW-60) : l'image garde sa taille dans un cadre tourné ; le zoom voit la taille tournée.
+  const ahead = useTurnsAhead(item.id);
+  const turns = (turnsOf(item) + extra + ahead) % 4;
+  // Pas pendant une rotation : l'original est alors annulé (VIEW-87) et la copie du fichier tourné attendrait.
+  const holding = openingAlone && !reveal && !broken && ahead === 0;
   useEffect(() => {
     if (!holding) return;
     pauseCopies(true);
     return () => pauseCopies(false);
   }, [holding]);
-  // Rotation d'affichage (VIEW-60) : l'image garde sa taille dans un cadre tourné ; le zoom voit la taille tournée.
-  const ahead = useTurnsAhead(item.id);
-  const turns = (turnsOf(item) + ahead) % 4;
   const shown = turns % 2 ? { w: natural.h, h: natural.w } : natural;
-  const { view, zoomed, animate, handlers, reset, controls } = useZoom(stageRef, shown, onClose);
+  // Ajusté dès la rotation (VIEW-86).
+  const { view, zoomed, animate, handlers, reset, controls } = useZoom(stageRef, shown, onClose, undefined, { id: item.id, turns, resume });
   // Échap (ou bouton 4) sur une image zoomée : d'abord retour à l'ajusté, comme pour une vidéo (VIEW-84, ZOOM-08) ;
   // inscrit au-dessus de la visionneuse tant que l'image est zoomée.
   useEscape(zoomed, reset);
@@ -132,6 +148,13 @@ export function ImageStage({ item, onClose, opening = false }: { item: MediaItem
   // servait déjà le fichier tourné, décodé dans le mauvais sens et repris pour la copie tournée) ; la scène du fichier
   // tourné prend le relais.
   const turning = ahead !== 0;
+  // Original demandé mais pas encore chargé quand l'image tourne : demande annulée (VIEW-87). Déjà chargé (en
+  // décodage) : c'est le fichier d'avant, il s'affiche, tourné (sinon : adresse retirée pendant le décodage, puis
+  // copie et miniature retirées à son affichage : écran noir 0,65 à 0,95 s).
+  const loaded = useRef(false);
+  useEffect(() => {
+    if (turning && !reveal && !loaded.current) setWantOriginal(false);
+  }, [turning, reveal]);
   useEffect(() => {
     if (wantOriginal || turning) return;
     const timer = window.setTimeout(() => setWantOriginal(true), DWELL_MS);
@@ -150,6 +173,14 @@ export function ImageStage({ item, onClose, opening = false }: { item: MediaItem
     let frame = requestAnimationFrame(() => (frame = requestAnimationFrame(() => setCovered(true))));
     return () => cancelAnimationFrame(frame);
   }, [reveal]);
+  // Adresse de l'original figée à sa demande : une rotation écrite donne des adresses neuves à tout le média
+  // (`markTurned`) ; la scène gardée (VIEW-88) rechargerait sinon le fichier tourné, tourné une 2e fois à l'écran.
+  // Suivie par empreinte, pas par fiche : un tour complet ramène l'empreinte de départ dans une fiche neuve, même image.
+  const hash = item.hash;
+  const originalSrc = useMemo(
+    () => (wantOriginal ? (source === "jpeg" ? jpegUrl(item) : source === "media" ? mediaUrl(item) : directUrl(item)) : undefined),
+    [wantOriginal, source, hash],
+  );
   const previewReady = usePreviewReady(item.id, 640);
   /** Aperçu du RAW : en charge, affiché, ou absent (pas d'aperçu lisible, retour 64.1). */
   const [rawPreview, setRawPreview] = useState<"loading" | "shown" | "none">("loading");
@@ -182,7 +213,7 @@ export function ImageStage({ item, onClose, opening = false }: { item: MediaItem
     >
       <div
         className={cn("absolute top-1/2 left-1/2", zoomed ? "cursor-grab active:cursor-grabbing" : "cursor-zoom-in")}
-        onContextMenu={(e) => openContextMenuAsync(e, async () => imageMenu(item, controls, await myboardDefault(item)))}
+        onContextMenu={(e) => openContextMenuAsync(e, async () => imageMenu(current, controls, await myboardDefault(current)))}
         style={{
           width: shown.w,
           height: shown.h,
@@ -224,7 +255,7 @@ export function ImageStage({ item, onClose, opening = false }: { item: MediaItem
             />
           )}
           <img
-            src={wantOriginal ? (source === "jpeg" ? jpegUrl(item) : source === "media" ? mediaUrl(item) : directUrl(item)) : undefined}
+            src={originalSrc}
             alt={item.fileName}
             draggable={false}
             decoding="async"
@@ -237,6 +268,11 @@ export function ImageStage({ item, onClose, opening = false }: { item: MediaItem
               else setBroken(true);
             }}
             onLoad={(e) => {
+              // Chargé pendant une rotation pas encore écrite ou en cours d'écriture : peut-être déjà le fichier tourné,
+              // qui serait tourné une 2e fois (VIEW-87) ; ignoré : la scène du fichier tourné prend le relais (écriture
+              // ratée : l'original est redemandé, fichier inchangé).
+              if (turnPending(item.id)) return setWantOriginal(false);
+              loaded.current = true;
               const el = e.currentTarget;
               const size = { w: el.naturalWidth, h: el.naturalHeight };
               // Affichée seulement une fois décodée : pas de case vide entre miniature (ou copie) et original.

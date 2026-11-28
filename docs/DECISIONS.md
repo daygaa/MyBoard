@@ -2232,6 +2232,29 @@ outils de test vivaient dans un dossier temporaire qui change à chaque session,
 - Adresse directe des fichiers (`directUrl`, D-053) suivie de `?v=<empreinte>` : un fichier tourné garde son chemin,
   la fenêtre ne doit pas reprendre l'ancien.
 
+## D-089 — Rotation écrite : scène gardée avec l'original affiché, zoom remis à l'ajusté à la rotation (lot R10, 28/11/2026)
+
+- VIEW-88 (réponse Q127 A) : une rotation écrite alors que l'original net est à l'écran ne remplace plus la scène de la
+  visionneuse. La clé de la scène (`Viewer.tsx`) est `id:sceneOf(item)` ; `turns.ts` `keptScenes` relie la nouvelle
+  empreinte à la clé de la scène et aux quarts de tour écrits depuis son empreinte de départ ; `ImageStage` garde la
+  fiche du fichier affiché (`item`, d'avant la rotation : mêmes pixels, seule l'étiquette d'orientation change) et
+  ajoute ces quarts de tour à l'affichage ; menus et fiche à jour : `current`. L'adresse de l'original est figée par
+  empreinte : `markTurned` donne des adresses neuves à tout le média, l'image gardée serait sinon rechargée (fichier
+  tourné, tourné une 2e fois). Pourquoi ce n'était pas fait : depuis D-079, la visionneuse rechargeait le média depuis
+  la fiche à jour, et une copie intermédiaire cachait la miniature qui réapparaissait (retour 60.2).
+- Original pas encore affiché (rotation dans la 1re seconde) : nouvelle scène, copie du fichier tourné toujours faite
+  par le fil à part depuis le fichier, attendue au plus 2 s (`prepareTurned`) ; plus jamais refaite depuis la copie
+  d'avant (réduite une 2e fois : dégradée) ; la copie agrandie « floue » (`soft`) disparaît. L'attente des copies à
+  l'ouverture (`pauseCopies`) est levée pendant une rotation.
+- VIEW-87 : original pas encore chargé quand l'image tourne : demande annulée ; chargement pendant une rotation en
+  attente ou en écriture (`turnPending`) : ignoré ; déjà chargé : affiché, tourné.
+- VIEW-86 : `useZoom` reçoit `turn` (`id`, quarts de tour affichés, `resume`) : changement des quarts de tour affichés
+  = ajusté tout de suite ; la scène qui remplace celle du même média après l'écriture (`replacesTurned`) reprend son
+  zoom (`lastZoom`). Images et vidéos.
+- VIEW-89 : essai de `will-change: transform` seulement pendant un zoom (morceaux noirs disparus), refusé à la
+  vérification : image entièrement vide après 800 % puis minimum (2 fois sur 8), éclair à la fin d'un dézoom, 2 images
+  de retard au début d'un zoom. `will-change` reste permanent ; à reprendre avec VIEW-82.
+
 ## D-088 — Même nom de tag dans deux catégories : schéma 25, numéro de doublon, signe « ## » (lot R10, 23/11/2026)
 
 Décidé avant le codage (réponses Q104 à Q115 dans la note de TAGM-28) ; à compléter à la livraison.

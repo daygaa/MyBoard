@@ -35,6 +35,7 @@ import { BottomPanel, type PanelMetrics } from "./BottomPanel";
 import { arrowReleased, markStep } from "./burst";
 import { FullscreenButton } from "./FullscreenButton";
 import { MediaStage } from "./MediaStage";
+import { sceneOf } from "./turns";
 import { NotesButton } from "./NotesButton";
 import { isTyping, itemAt, useNeighbors, usePageAt } from "./navigation";
 import { removePrintHolder } from "./printMedia";
@@ -240,7 +241,7 @@ function ViewerOverlay({ base }: { base: ListBase }) {
           <div className={cn(!solo && "mb-zoom-in", "absolute inset-0")}>
             {/* Clé avec l'empreinte : la fiche qui passe à un autre fichier (VIEW-25, IMP-60) reçoit un nouveau lecteur. */}
             {/* Visionneuse seule : un clic sur le fond ne ferme pas la fenêtre (retour 61.3). */}
-            <MediaStage key={`${item.id}:${item.hash}`} item={item} onClose={solo ? noop : () => close()} opening={!navigated} />
+            <MediaStage key={`${item.id}:${sceneOf(item)}`} item={item} onClose={solo ? noop : () => close()} opening={!navigated} />
           </div>
           {!solo && <NotesButton key={`note-${infoItem.id}`} mediaId={infoItem.id} />}
         </ViewerChrome.Provider>
