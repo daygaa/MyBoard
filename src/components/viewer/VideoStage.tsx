@@ -33,7 +33,7 @@ import { usePreviewReady } from "@/stores/previews";
 import { useViewer } from "@/stores/viewer";
 
 import { useBurstLight } from "./burst";
-import { clearReplacesTurned, clearStartsPaused, replacesTurned, startsPaused, useTurnsAhead } from "./turns";
+import { clearPlayback, clearReplacesTurned, keptTurns, mod4, playbackOf, replacesTurned, useTurnsAhead } from "./turns";
 import { videoMenu } from "./mediaMenus";
 import { stageThumb } from "./navigation";
 import { PlayerBadge, SPEED_BADGE_MS, usePlayerBadge } from "./PlayerBadge";
@@ -129,9 +129,17 @@ export function VideoStage({ item, onClose, fallback }: { item: MediaItem; onClo
   /** Passage abîmé (VIEW-67) : dernière image figée dans ce canevas, posé sur la vidéo. */
   const frozenRef = useRef<HTMLCanvasElement>(null);
   const damage = useDamagedPassage(item.id, videoRef, frozenRef, keyframes ?? NO_KEYFRAMES, !isGif);
-  // Vidéo en pause dont le fichier vient d'être tourné (VIEW-60) : rechargée, elle reste en pause (retour 60.3).
-  const [paused] = useState(() => startsPaused(item));
-  useEffect(() => clearStartsPaused(item), [item]);
+  // Fichier tourné (VIEW-90) : vidéo lue par `media://` rechargée au même instant, en lecture ou en pause ; lecture
+  // directe impossible (repli sur `media://`, D-054) : aussi reprise où elle en était.
+  const [resumed] = useState(() => playbackOf(item));
+  const resumeAt = useRef(resumed);
+  const startsPaused = resumed?.paused === true;
+  useEffect(() => clearPlayback(item), [item]);
+  // Scène gardée après une rotation écrite (VIEW-90, comme VIEW-88) : la vidéo garde l'adresse et la matrice
+  // d'affichage lues à l'ouverture de la scène ; `extra` : quarts de tour écrits depuis dans le fichier.
+  const [first] = useState(item);
+  const extra = mod4(keptTurns(item.hash) - keptTurns(first.hash));
+  const [direct] = useState(() => directUrl(item));
   const subs = useSubtitles(item.id, videoRef, !isGif && !light);
   const { volume, muted, loop: videoLoop, speed } = usePlayer();
   const loop = isGif ? gif.loop : videoLoop;
@@ -142,7 +150,7 @@ export function VideoStage({ item, onClose, fallback }: { item: MediaItem; onClo
   const waiting = isGif && !gif.ready;
   // Rotation d'affichage (VIEW-60) : la vidéo garde sa taille et tourne sur place ; le zoom voit la taille tournée.
   // Quarts de tour affichés, pas encore dans la fiche (R maintenu, retour 60.7) compris.
-  const turns = (turnsOf(item) + useTurnsAhead(item.id)) % 4;
+  const turns = (turnsOf(item) + extra + useTurnsAhead(item.id)) % 4;
   const shown = turns % 2 ? { w: natural.h, h: natural.w } : natural;
   // Ajusté dès la rotation ; scène du fichier tourné (MP4, MOV, 3GP) : zoom d'avant repris (VIEW-86, Q126 A).
   const [resume] = useState(() => replacesTurned(item));
@@ -252,8 +260,8 @@ export function VideoStage({ item, onClose, fallback }: { item: MediaItem; onClo
         )}
         <video
           ref={videoRef}
-          src={light ? undefined : isGif ? (gif.src ?? undefined) : viaProtocol ? mediaUrl(item) : directUrl(item)}
-          autoPlay={!isGif && !paused}
+          src={light ? undefined : isGif ? (gif.src ?? undefined) : viaProtocol || !item.fileUrl ? mediaUrl(item) : direct}
+          autoPlay={!isGif && !startsPaused}
           playsInline
           // 1re image prête : la miniature part à l'image suivante (la vidéo est déjà dessinée dessous).
           onLoadedData={() => {
@@ -262,9 +270,12 @@ export function VideoStage({ item, onClose, fallback }: { item: MediaItem; onClo
           }}
           onError={(e) => {
             // Passage abîmé (VIEW-67) : pris en charge par useDamagedPassage.
-            if (damage.onError(e.currentTarget) || (isGif && gif.onVideoError())) return;
-            if (!isGif && item.fileUrl && !viaProtocol) setViaProtocol(true);
-            else setFailed(true);
+            const v = e.currentTarget;
+            if (damage.onError(v) || (isGif && gif.onVideoError())) return;
+            if (!isGif && item.fileUrl && !viaProtocol) {
+              if (v.currentTime > 0) resumeAt.current = { time: v.currentTime, paused: v.paused };
+              setViaProtocol(true);
+            } else setFailed(true);
           }}
           onContextMenu={(e) => {
             const video = e.currentTarget;
@@ -280,6 +291,13 @@ export function VideoStage({ item, onClose, fallback }: { item: MediaItem; onClo
             }
             // Rechargée après un passage abîmé : placée à l'image clé de la reprise (VIEW-67).
             damage.onLoadedMetadata(v);
+            // Reprise au même instant (fichier tourné lu par `media://`, ou repli sur `media://`) ; en pause : elle le reste.
+            const at = resumeAt.current;
+            if (at) {
+              resumeAt.current = null;
+              v.currentTime = at.time;
+              if (at.paused) v.pause();
+            }
             // Piste image illisible (le son seul passerait) : même message que l'échec.
             if (v.videoWidth === 0) setFailed(true);
             else setNatural((n) => (n.w === v.videoWidth && n.h === v.videoHeight ? n : { w: v.videoWidth, h: v.videoHeight }));

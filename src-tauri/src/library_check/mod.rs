@@ -21,6 +21,7 @@ use tauri::{AppHandle, Emitter, State};
 
 use crate::{AppState, db};
 
+pub mod changed;
 mod watch;
 
 /// Événement envoyé à l'interface à chaque changement (`CheckState`).
@@ -77,6 +78,9 @@ pub(super) struct Inner {
 pub(super) struct Row {
     pub(super) item: MissingMedia,
     pub(super) marked: bool,
+    /// Poids et date de modification du fichier selon la fiche (LIB-19 : fichier modifié hors de MyBoard).
+    pub(super) size: Option<i64>,
+    pub(super) modified: Option<i64>,
 }
 
 static STATE: Mutex<Inner> = Mutex::new(Inner {
@@ -104,11 +108,17 @@ pub(super) fn reachable(root: &Path) -> bool {
 }
 
 pub fn presence(path: &Path) -> Presence {
+    presence_with_meta(path).0
+}
+
+/// Présence du fichier, avec son poids et sa date de modification s'il est là (LIB-19) : un seul appel à Windows, le même
+/// qu'avant pour savoir s'il existe.
+pub(super) fn presence_with_meta(path: &Path) -> (Presence, Option<std::fs::Metadata>) {
     match std::fs::metadata(path) {
-        Ok(_) => Presence::Present,
-        Err(_) if !reachable(&root_of(path)) => Presence::Offline,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Presence::Missing,
-        Err(_) => Presence::Present,
+        Ok(meta) => (Presence::Present, Some(meta)),
+        Err(_) if !reachable(&root_of(path)) => (Presence::Offline, None),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Presence::Missing, None),
+        Err(_) => (Presence::Present, None),
     }
 }
 
@@ -189,7 +199,8 @@ pub(super) fn update(app: &AppHandle, change: impl FnOnce(&mut Inner)) {
 /// - marqué « fichier introuvable » et revenu (retour 65.1 du 18/11) : il perd la marque (comme à la vérification
 ///   suivante : miniature en échec refaite) et sort de la liste des disparus ; la visionneuse le charge normalement ;
 /// - pas marqué et absent (emplacement accessible) : marqué tout de suite (`found_missing`). Avant, seule une lecture du
-///   fichier le constatait : une image gardée en mémoire par la fenêtre se rouvrait sans le bandeau.
+///   fichier le constatait : une image gardée en mémoire par la fenêtre se rouvrait sans le bandeau ;
+/// - modifié hors de MyBoard (LIB-19, `changed.rs`) : fiche et miniatures remises à jour.
 /// Renvoie la fiche à jour si son état a changé, sinon `None`. Hors du fil de la fenêtre (disque lent ou réseau).
 #[tauri::command]
 pub async fn check_file(app: AppHandle, state: State<'_, AppState>, id: i64) -> Result<Option<crate::library::MediaItem>, String> {
@@ -223,12 +234,18 @@ pub async fn check_file(app: AppHandle, state: State<'_, AppState>, id: i64) -> 
             });
         }
         state.thumbs.wake();
+        // Revenu modifié (LIB-19) : fiche et miniatures remises à jour.
+        if changed::refresh_apart(&app, id).await {
+            changed::announce(&app, &[id]);
+        }
         let _ = app.emit("library-changed", ());
     } else {
-        if presence(&path) != Presence::Missing {
-            return Ok(None);
+        match presence(&path) {
+            Presence::Missing => found_missing(&state.db.lock().unwrap(), id, &path),
+            // Fichier modifié hors de MyBoard (LIB-19) : fiche et miniatures remises à jour.
+            Presence::Present if changed::refresh_apart(&app, id).await => changed::announce(&app, &[id]),
+            _ => return Ok(None),
         }
-        found_missing(&state.db.lock().unwrap(), id, &path);
     }
     let conn = state.db.lock().unwrap();
     Ok(crate::library::media_rows(&conn, &[u32::try_from(id).map_err(|e| e.to_string())?]).map_err(err)?.into_iter().next())

@@ -2255,6 +2255,27 @@ outils de test vivaient dans un dossier temporaire qui change à chaque session,
   vérification : image entièrement vide après 800 % puis minimum (2 fois sur 8), éclair à la fin d'un dézoom, 2 images
   de retard au début d'un zoom. `will-change` reste permanent ; à reprendre avec VIEW-82.
 
+## D-090 — Vidéo tournée sans coupure, miniatures jamais recopiées fausses, fichier modifié hors de MyBoard (lot R10, 29/11/2026)
+
+- VIEW-90 (remplace le retour 60.3) : une vidéo MP4 / MOV lue directement sur le disque (D-054) garde sa scène après
+  la rotation écrite (`keptScenes`, comme D-089) : même élément `<video>`, même adresse (figée à l'ouverture de la
+  scène), même instant, lecture ou pause ; seule la matrice d'affichage du fichier change (36 octets réécrits sur
+  place), la vidéo garde celle lue à son chargement et `VideoStage` ajoute les quarts de tour écrits depuis. Vidéo lue
+  par `media://` (adresse à l'empreinte, vérifiée par le protocole) : nouvelle scène, reprise au même instant et dans
+  le même état (`playback`) ; aussi après un repli de la lecture directe sur `media://`.
+- VIEW-91 : `after_write` ne tourne les miniatures 320 / 128 de l'ancienne empreinte (`copy_turned`, D-079) que si
+  elles sont faites pour le contenu d'avant (statut « prête ») et que l'empreinte change ; sinon, refaites depuis le
+  fichier. Avant : une miniature fausse au départ (fiche d'avant remise alors que le fichier restait tourné) était
+  tournée à chaque rotation et le restait ; tournée sur place quand la rotation redonnait l'empreinte de la fiche.
+- LIB-19 (réponses Q130 A, Q131, Q132 A) : un fichier modifié hors de MyBoard est repéré par sa date de modification
+  ou son poids différents de la fiche (`library_check/changed.rs`) ; alors seulement, l'empreinte est recalculée ;
+  contenu changé : fiche remise à jour comme à un réimport (empreinte, poids, date, dimensions d'une image ; tags et
+  le reste gardés ; un autre média ayant déjà ce contenu : rien ne change), miniatures refaites, événement
+  `media-refreshed` (grands aperçus oubliés par l'interface). Trois moments : ouverture dans la visionneuse
+  (`check_file`), juste avant d'écrire une rotation, vérification de fond de chaque lancement (même appel à Windows
+  que pour l'existence : aucune lecture de plus pour un fichier inchangé ; les fichiers modifiés sont relus ensuite,
+  dans le même fil en priorité basse).
+
 ## D-088 — Même nom de tag dans deux catégories : schéma 25, numéro de doublon, signe « ## » (lot R10, 23/11/2026)
 
 Décidé avant le codage (réponses Q104 à Q115 dans la note de TAGM-28) ; à compléter à la livraison.

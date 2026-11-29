@@ -586,6 +586,8 @@ export const EVENTS = {
   libraryCheck: "library-check",
   /** Médias passés « fichier introuvable » pendant la séance (VIEW-65) : `[{ id, path }]`. */
   mediaMissing: "media-missing",
+  /** Fiches remises à jour, fichier modifié hors de MyBoard (LIB-19) : numéros des médias. */
+  mediaRefreshed: "media-refreshed",
   /** « Voir dans la bibliothèque » depuis une visionneuse seule (VIEW-61, réponse Q71 C) : média à ouvrir. */
   showMedia: "voir-media",
 } as const;

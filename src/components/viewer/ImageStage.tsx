@@ -43,12 +43,11 @@ import { fixSize } from "./fixSize";
 import { canCopy, pauseCopies, readyBitmap, turnedSize, whenReady } from "./imageCache";
 import { imageMenu } from "./mediaMenus";
 import { stageThumb } from "./navigation";
-import { clearReplacesTurned, keptTurns, replacesTurned, turnPending, useTurnsAhead, writingTurns } from "./turns";
+import { clearReplacesTurned, keptTurns, mod4, replacesTurned, turnPending, useTurnsAhead, writingTurns } from "./turns";
 import { Centered, UnreadableCard } from "./UnreadableCard";
 import { ANIM_MS, useZoom, type Size } from "./useZoom";
 import { ZoomBadge } from "./ZoomBadge";
 
-const mod4 = (n: number) => ((n % 4) + 4) % 4;
 
 /** Temps passé sur une image avant d'en demander l'original (sans zoom). */
 const DWELL_MS = 1000;

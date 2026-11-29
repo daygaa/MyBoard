@@ -3,7 +3,7 @@
 // dernière rotation, avec tous les quarts de tour d'un coup (retours 60.7 et 60.10, réponses Q66 C et Q67 A) : un tour
 // complet n'écrit rien. Visionneuse fermée ou fenêtre quittée avant : écrit tout de suite. Pendant l'écriture, l'image
 // reste tournée à l'écran ; la fiche à jour (nouvelle empreinte) prend ensuite sa place (image : l'original déjà
-// affiché reste, tourné, VIEW-88).
+// affiché reste, tourné, VIEW-88 ; vidéo : elle continue sa lecture au même instant, VIEW-90).
 
 import { create } from "zustand";
 
@@ -39,7 +39,8 @@ export function turnPending(id: number): boolean {
   return (s.ahead[id] ?? 0) !== 0 || s.writing[id] === true;
 }
 
-const mod4 = (n: number) => ((n % 4) + 4) % 4;
+/** Reste de la division par 4, toujours de 0 à 3 (quarts de tour). */
+export const mod4 = (n: number) => ((n % 4) + 4) % 4;
 
 function addAhead(s: Turns, id: number, quarters: number): Turns["ahead"] {
   const ahead = { ...s.ahead };
@@ -108,13 +109,17 @@ function write(id: number, quarters: number) {
       usePreviews.getState().forget([id]);
     }
     if (before && updated && turned) {
-      // La visionneuse recharge le média : copie de l'image déjà tournée (sans repasser par la miniature, retour
-      // 60.2) ; vidéo en pause : elle le reste (retour 60.3).
-      // Original net à l'écran : la scène reste, avec son image tournée (VIEW-88) ; sinon, nouvelle scène.
-      if (await prepareTurned(before, updated, quarters)) {
+      // Vidéo lue directement sur le disque (VIEW-90) : la scène reste, la vidéo continue au même instant, en lecture ou
+      // en pause (seule la matrice d'affichage du fichier a changé : mêmes octets d'image et de son).
+      // Image : copie de l'image déjà tournée (sans repasser par la miniature, retour 60.2) ; original net à l'écran :
+      // la scène reste, avec son image tournée (VIEW-88) ; sinon, nouvelle scène.
+      const video = before.kind === "video" ? document.querySelector<HTMLVideoElement>('[data-zone="visionneuse.video"] video') : null;
+      const direct = !!before.fileUrl && video?.getAttribute("src")?.startsWith(`${before.fileUrl}?`) === true;
+      if (direct || (await prepareTurned(before, updated, quarters))) {
         keptScenes.set(updated.hash, { key: sceneOf(before), quarters: mod4(keptTurns(before.hash) + quarters) });
       } else keptScenes.delete(updated.hash);
-      if (document.querySelector<HTMLVideoElement>('[data-zone="visionneuse.video"] video')?.paused) pausedTurn = { id, hash: updated.hash };
+      // Vidéo lue par `media://` (adresse à l'empreinte) : nouvelle scène, au même instant et dans le même état.
+      if (video && !direct) playback = { id, hash: updated.hash, time: video.currentTime, paused: video.paused };
       // La scène du fichier tourné reprend le zoom de celle d'avant (VIEW-86).
       rewritten = { id, hash: updated.hash };
     }
@@ -132,11 +137,12 @@ function write(id: number, quarters: number) {
   });
 }
 
-/** Vidéo en pause dont le fichier vient d'être tourné : rechargée, elle reste en pause (retour 60.3). */
-let pausedTurn: { id: number; hash: string } | null = null;
-export const startsPaused = (item: MediaItem) => pausedTurn?.id === item.id && pausedTurn.hash === item.hash;
-export function clearStartsPaused(item: MediaItem) {
-  if (startsPaused(item)) pausedTurn = null;
+/** Vidéo lue par `media://` dont le fichier vient d'être tourné : rechargée au même instant, en lecture ou en pause
+ *  (VIEW-90 ; remplace le retour 60.3, annulé le 28/11). */
+let playback: { id: number; hash: string; time: number; paused: boolean } | null = null;
+export const playbackOf = (item: MediaItem) => (playback?.id === item.id && playback.hash === item.hash ? { time: playback.time, paused: playback.paused } : null);
+export function clearPlayback(item: MediaItem) {
+  if (playbackOf(item)) playback = null;
 }
 
 /** Scènes gardées après une rotation écrite, l'original net étant à l'écran (VIEW-88, réponse Q127 A) : par empreinte

@@ -77,6 +77,11 @@ fn rotate_loose(state: &AppState, id: i64, quarters: u8) -> Result<MediaItem, Op
 
 fn rotate_library(state: &AppState, id: i64, quarters: u8) -> Result<MediaItem, OpenFailure> {
     let path = existing_path(state, id)?;
+    // Fichier modifié hors de MyBoard (LIB-19, VIEW-91) : fiche remise à jour d'abord ; sinon, les miniatures de
+    // l'ancien contenu seraient tournées et rangées sous la nouvelle empreinte (miniature fausse, à chaque rotation).
+    if let Err(e) = crate::library_check::changed::refresh(state, id) {
+        eprintln!("[rotation] média {id} : {e:#}");
+    }
     let row: Option<(String, String, String, Option<String>)> = state
         .db
         .lock()
@@ -118,7 +123,8 @@ fn rotate_library(state: &AppState, id: i64, quarters: u8) -> Result<MediaItem, 
 
 /// Fichier tourné : nouvelle empreinte, poids, date de modification, largeur et hauteur lues sur le fichier (`shown`,
 /// VIEW-85 : une fiche à l'envers est corrigée), ou échangées si son format ne les dit pas sûrement ; miniatures
-/// tournées. Un autre média ayant déjà exactement ce contenu (copie déjà tournée) : le fichier est remis comme avant.
+/// tournées, ou refaites depuis le fichier (VIEW-91). Un autre média ayant déjà exactement ce contenu (copie déjà
+/// tournée) : le fichier est remis comme avant.
 fn after_write(
     state: &AppState,
     id: i64,
@@ -128,6 +134,13 @@ fn after_write(
     write: Option<fn(&Path, u8) -> anyhow::Result<()>>,
 ) -> Result<(), OpenFailure> {
     let hash = versions::hash_file_parallel(path)?;
+    // Miniatures faites pour le contenu d'avant (statut « prête ») : seules celles-là peuvent être tournées (VIEW-91).
+    let thumbs_ready: bool = state
+        .db
+        .lock()
+        .unwrap()
+        .query_row("SELECT thumb_status = ?1 FROM media WHERE id = ?2", params![crate::thumbs::status::READY, id], |r| r.get(0))
+        .map_err(failure)?;
     let meta = std::fs::metadata(path)?;
     let modified = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64);
     let saved = {
@@ -162,7 +175,10 @@ fn after_write(
         }
         return Err(failure("Un autre média de la bibliothèque a déjà exactement ce contenu : rotation annulée."));
     }
-    if !state.thumbs.copy_turned(old, &hash, quarters).unwrap_or(false) {
+    // Miniatures tournées seulement si elles sont faites pour le contenu d'avant et que l'empreinte change ; sinon (fiche
+    // remise à jour juste avant, LIB-19 ; même empreinte qu'avant : la tourner sur place la fausserait), refaites depuis
+    // le fichier. Avant, une miniature fausse était tournée à chaque rotation et le restait (VIEW-91).
+    if !(thumbs_ready && hash != old && state.thumbs.copy_turned(old, &hash, quarters).unwrap_or(false)) {
         let _ = state.db.lock().unwrap().execute("UPDATE media SET thumb_status = ?1 WHERE id = ?2", params![crate::thumbs::status::TODO, id]);
         state.thumbs.wake();
     }

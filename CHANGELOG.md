@@ -3,6 +3,17 @@
 Format : une entrée par tâche livrée, la plus récente en haut. Les IDs renvoient à `docs/SPEC.md`.
 La colonne « Backup » renvoie au dossier `Backups/vX` correspondant.
 
+## Lot R10, 5e tour : vidéo tournée sans coupure, miniatures justes après une rotation, fichier modifié hors de MyBoard (29/11/2026) — Backup v168
+
+SPEC : VIEW-90 `[~]`, VIEW-91 `[~]`, LIB-19 `[~]`.
+
+- Une vidéo MP4 ou MOV qu'on tourne continue sa lecture au même instant, sans pause ni attente ; en pause, elle le reste.
+- Après une rotation, les miniatures de la grille ne sont plus recopiées d'une miniature fausse : elles sont refaites
+  depuis le fichier quand il le faut ; plus de miniature qui ne suit pas les rotations ni de « clignotement ».
+- Un fichier modifié par un autre programme (photo tournée, retouchée…) est repéré à chaque lancement, à son ouverture
+  et avant une rotation : sa fiche (empreinte, poids, date, dimensions) et ses miniatures sont remises à jour, ses tags
+  gardés. Le lancement n'est pas plus lent.
+
 ## Lot R10, 4e tour : rotation d'une image zoomée, rotation sans image floue ni étirée (28/11/2026) — Backup v167
 
 SPEC : VIEW-86 `[~]`, VIEW-87 `[~]`, VIEW-88 `[~]` ; VIEW-89 reste `[ ]` (correction essayée, retirée : elle cassait autre chose).

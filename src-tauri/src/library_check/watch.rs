@@ -6,14 +6,14 @@ use std::path::{Path, PathBuf};
 use rusqlite::{Connection, params};
 use tauri::{AppHandle, Emitter, Manager};
 
-use super::{MissingMedia, NEW_ROOTS, OFFLINE, OfflineRoot, Presence, RECHECK_EVERY, Row, add, presence, reachable, root_of, update};
+use super::{MissingMedia, NEW_ROOTS, OFFLINE, OfflineRoot, Presence, RECHECK_EVERY, Row, add, changed, presence_with_meta, reachable, root_of, update};
 use crate::{AppState, db};
 
 pub(super) fn check(app: &AppHandle, db_path: &Path) -> anyhow::Result<()> {
     update(app, |s| s.state.running = true);
     let mut conn = db::open(db_path)?;
     let rows: Vec<Row> = conn
-        .prepare("SELECT id, hash, file_name, path, kind, missing_since IS NOT NULL FROM media WHERE pending_delete = 0 ORDER BY path")?
+        .prepare("SELECT id, hash, file_name, path, kind, missing_since IS NOT NULL, size, file_modified_at FROM media WHERE pending_delete = 0 ORDER BY path")?
         .query_map([], row)?
         .collect::<rusqlite::Result<_>>()?;
     let mut roots: HashMap<PathBuf, bool> = HashMap::new();
@@ -27,7 +27,7 @@ pub(super) fn check(app: &AppHandle, db_path: &Path) -> anyhow::Result<()> {
         }
         present.push(row);
     }
-    let missing = sort(&mut conn, present)?;
+    let (missing, modified) = sort(&mut conn, present)?;
     set_offline(&away);
     update(app, |s| {
         s.state.running = false;
@@ -36,6 +36,7 @@ pub(super) fn check(app: &AppHandle, db_path: &Path) -> anyhow::Result<()> {
     });
     let _ = app.emit("library-changed", ());
     retry(app);
+    refresh_modified(app, modified);
     let mut watched: HashSet<PathBuf> = roots.into_iter().filter(|(r, ok)| *ok && !r.as_os_str().is_empty()).map(|(r, _)| r).collect();
     loop {
         std::thread::sleep(RECHECK_EVERY);
@@ -65,12 +66,13 @@ pub(super) fn check(app: &AppHandle, db_path: &Path) -> anyhow::Result<()> {
         set_offline(&away);
         update(app, |s| s.state.offline = offline_list(&away));
         let _ = app.emit("library-changed", ());
-        let found = sort(&mut conn, rows)?;
+        let (found, modified) = sort(&mut conn, rows)?;
         retry(app);
         if !found.is_empty() {
             update(app, |s| add(s, found));
             let _ = app.emit("library-changed", ());
         }
+        refresh_modified(app, modified);
     }
 }
 
@@ -78,7 +80,7 @@ pub(super) fn check(app: &AppHandle, db_path: &Path) -> anyhow::Result<()> {
 fn rows_of(conn: &Connection, root: &Path) -> rusqlite::Result<Vec<Row>> {
     let root = root.to_string_lossy();
     conn.prepare(
-        "SELECT id, hash, file_name, path, kind, missing_since IS NOT NULL FROM media
+        "SELECT id, hash, file_name, path, kind, missing_since IS NOT NULL, size, file_modified_at FROM media
          WHERE pending_delete = 0 AND substr(path, 1, ?1) = ?2 COLLATE NOCASE",
     )?
     .query_map(params![root.chars().count() as i64, root], row)?
@@ -86,7 +88,12 @@ fn rows_of(conn: &Connection, root: &Path) -> rusqlite::Result<Vec<Row>> {
 }
 
 fn row(r: &rusqlite::Row) -> rusqlite::Result<Row> {
-    Ok(Row { item: MissingMedia { id: r.get(0)?, hash: r.get(1)?, file_name: r.get(2)?, path: r.get(3)?, kind: r.get(4)? }, marked: r.get(5)? })
+    Ok(Row {
+        item: MissingMedia { id: r.get(0)?, hash: r.get(1)?, file_name: r.get(2)?, path: r.get(3)?, kind: r.get(4)? },
+        marked: r.get(5)?,
+        size: r.get(6)?,
+        modified: r.get(7)?,
+    })
 }
 
 /// Miniatures ratées pendant que l'emplacement était débranché : refaites.
@@ -107,12 +114,18 @@ fn retry(app: &AppHandle) {
     }
 }
 
-/// Fichiers d'emplacements accessibles : renvoie les disparus pas encore réglés ; ceux revus perdent leur marque.
-fn sort(conn: &mut Connection, rows: Vec<Row>) -> anyhow::Result<Vec<MissingMedia>> {
+/// Fichiers d'emplacements accessibles : renvoie les disparus pas encore réglés, et les médias dont le fichier a peut-être
+/// été modifié hors de MyBoard (poids ou date différents de la fiche, LIB-19) ; ceux revus perdent leur marque.
+fn sort(conn: &mut Connection, rows: Vec<Row>) -> anyhow::Result<(Vec<MissingMedia>, Vec<i64>)> {
     let mut missing = Vec::new();
     let mut seen_again = Vec::new();
+    let mut modified = Vec::new();
     for row in rows {
-        match (presence(Path::new(&row.item.path)), row.marked) {
+        let (presence, meta) = presence_with_meta(Path::new(&row.item.path));
+        if meta.is_some_and(|m| changed::differs(&m, row.size, row.modified)) {
+            modified.push(row.item.id);
+        }
+        match (presence, row.marked) {
             (Presence::Missing, false) => missing.push(row.item),
             (Presence::Present, true) => seen_again.push(row.item.id),
             _ => {}
@@ -128,7 +141,25 @@ fn sort(conn: &mut Connection, rows: Vec<Row>) -> anyhow::Result<Vec<MissingMedi
         }
         tx.commit()?;
     }
-    Ok(missing)
+    Ok((missing, modified))
+}
+
+/// Fichiers peut-être modifiés hors de MyBoard (LIB-19) : relus un par un, ici (fil en priorité basse) ; ceux dont le
+/// contenu a changé ont leur fiche et leurs miniatures remises à jour.
+fn refresh_modified(app: &AppHandle, ids: Vec<i64>) {
+    let Some(state) = app.try_state::<AppState>() else { return };
+    let refreshed: Vec<i64> = ids
+        .into_iter()
+        .filter(|&id| {
+            changed::refresh(&state, id).unwrap_or_else(|e| {
+                eprintln!("[fichier modifié] média {id} : {e:#}");
+                false
+            })
+        })
+        .collect();
+    if !refreshed.is_empty() {
+        changed::announce(app, &refreshed);
+    }
 }
 
 fn set_offline(away: &HashMap<PathBuf, Vec<Row>>) {

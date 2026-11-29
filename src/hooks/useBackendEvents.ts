@@ -26,6 +26,8 @@ export function useBackendEvents() {
       listen(EVENTS.libraryChanged, () => void refreshLibrary()),
       // Fichier supprimé pendant la séance (VIEW-65) : la visionneuse montre aussitôt sa miniature et le bandeau.
       listen<{ id: number; path: string }[]>(EVENTS.mediaMissing, (event) => useViewer.getState().markMissing(event.payload)),
+      // Fichier modifié hors de MyBoard (LIB-19) : nouvelle empreinte, grands aperçus à redemander.
+      listen<number[]>(EVENTS.mediaRefreshed, (event) => usePreviews.getState().forget(event.payload)),
       // Médias supprimés pour de bon (DEL-02) : leurs états gardés par numéro sont oubliés.
       listen<number[]>(EVENTS.mediaDeleted, (event) => {
         forgetFavorites(event.payload);
