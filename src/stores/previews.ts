@@ -45,6 +45,10 @@ export function usePreviewReady(id: number, size: PreviewSize): boolean {
 /** Même question, lue une fois (hors affichage). */
 export const previewReady = (id: number, size: PreviewSize): boolean => ((usePreviews.getState().ready[id] ?? 0) & BIT[size]) !== 0;
 
+/** Tailles prêtes de ce média, d'un coup (gardées avec une rotation écrite, turns.ts) ; `hasSize` les lit. */
+export const readyBits = (id: number): number => usePreviews.getState().ready[id] ?? 0;
+export const hasSize = (bits: number, size: PreviewSize): boolean => (bits & BIT[size]) !== 0;
+
 const keyOf = ({ id, size }: PreviewKey) => `${id}:${size}`;
 const want = new Map<string, PreviewKey>();
 const cancel = new Map<string, PreviewKey>();

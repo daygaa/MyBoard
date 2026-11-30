@@ -160,6 +160,7 @@ fn refresh_modified(app: &AppHandle, ids: Vec<i64>) {
     if !refreshed.is_empty() {
         changed::announce(app, &refreshed);
     }
+    changed::announce_duplicates(app);
 }
 
 fn set_offline(away: &HashMap<PathBuf, Vec<Row>>) {

@@ -14,6 +14,7 @@ mod video;
 
 pub mod preview;
 pub mod protocol;
+pub mod repair;
 pub mod store;
 
 use std::collections::{HashSet, VecDeque};

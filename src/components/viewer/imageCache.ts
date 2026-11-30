@@ -189,8 +189,8 @@ function queueFirst(item: MediaItem, size: Size) {
 
 /** Fichier tourné de `quarters` quarts de tour (VIEW-60, nouvelle empreinte), avant d'afficher la fiche à jour.
  *  Original net à l'écran (VIEW-88, réponse Q127 A) : il reste affiché, simplement tourné (la rotation écrite ne change
- *  que l'étiquette d'orientation : mêmes pixels) ; rien d'autre n'est préparé : renvoie `true` (scène gardée, turns.ts).
- *  Sinon, la copie du fichier tourné est faite par le fil à part depuis le fichier, attendue au plus 2 s, et montrée
+ *  que l'étiquette d'orientation : mêmes pixels) : renvoie `true` (scène gardée, turns.ts) ; la copie du fichier tourné
+ *  est faite quand même, sans l'attendre, pour une réouverture (VIEW-94). Sinon, la copie du fichier tourné est faite par le fil à part depuis le fichier, attendue au plus 2 s, et montrée
  *  aussitôt par la nouvelle scène au lieu de la miniature (retour 60.2) ; l'image d'avant reste affichée, tournée, en
  *  attendant. Jamais refaite depuis la copie d'avant (réduite une 2e fois : dégradée, VIEW-88) ni depuis l'original dans
  *  la page (25 Mpx : page figée 0,6 à 0,9 s). Toujours refaite : une copie gardée pour cette empreinte (un tour complet
@@ -212,8 +212,10 @@ export function prepareTurned(before: MediaItem, after: MediaItem, quarters: num
   forget(after.hash);
   if (!size) return Promise.resolve(false);
   turnedSizes.set(after.hash, turned);
-  if (original?.style.opacity === "1") return Promise.resolve(true);
   queueFirst(after, size);
+  // Scène gardée : la copie du fichier tourné se fait quand même, dans le fil à part, sans être attendue ; l'image
+  // rouverte depuis la grille est ainsi prête d'un coup (VIEW-94 : elle repassait par la miniature, puis l'original).
+  if (original?.style.opacity === "1") return Promise.resolve(true);
   return new Promise((done) => {
     const timer = setTimeout(() => {
       stop();

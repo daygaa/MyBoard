@@ -22,6 +22,7 @@ import { SynonymOfferHost } from "@/components/tags/SynonymOfferHost";
 import { TagManagerPage } from "@/components/tagmanager/TagManagerPage";
 import { ContextMenuHost } from "@/components/ui/context-menu";
 import { ErrorDialog } from "@/components/viewer/ErrorDialog";
+import { DuplicateNotice } from "@/components/library/DuplicateNotice";
 import { Viewer } from "@/components/viewer/Viewer";
 import { useShowMediaRequests } from "@/components/solo/showInLibrary";
 import { useBackendEvents } from "@/hooks/useBackendEvents";
@@ -66,6 +67,7 @@ export function App() {
       <Viewer />
       <ContextMenuHost />
       <ErrorDialog />
+      <DuplicateNotice />
       {/* Pop-ins des synonymes et des règles : aussi pour « Renommer… » depuis un menu du clic droit (lot R6-1). */}
       <RuleAskHost />
       <SynonymOfferHost />

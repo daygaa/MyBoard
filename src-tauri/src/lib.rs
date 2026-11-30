@@ -114,6 +114,12 @@ pub fn run() {
             let search = SearchIndex::open(&paths.db)?;
             let thumbs = ThumbService::start(handle.clone(), &paths.db, &paths.thumbs_db)?;
             let previews = PreviewService::start(handle.clone(), thumbs.clone(), &paths.db, &paths.thumbs_db)?;
+            // Miniatures et aperçus des médias déjà tournés refaits une fois (VIEW-92).
+            match thumbs::repair::turned_once(&db, &previews) {
+                Ok(0) => {}
+                Ok(_) => thumbs.wake(),
+                Err(e) => eprintln!("[miniatures] réparation des médias tournés : {e:#}"),
+            }
             let deletion = DeletionService::start(handle.clone(), &paths.db, &paths.thumbs_db, previews.clone())?;
             // Tags à la corbeille, supprimés ou restaurés en arrière-plan ; un travail interrompu reprend (TAGM-23).
             let tag_jobs = TagJobs::start(handle.clone(), &paths.db)?;

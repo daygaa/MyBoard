@@ -588,6 +588,8 @@ export const EVENTS = {
   mediaMissing: "media-missing",
   /** Fiches remises à jour, fichier modifié hors de MyBoard (LIB-19) : numéros des médias. */
   mediaRefreshed: "media-refreshed",
+  /** Fichiers modifiés hors de MyBoard devenus identiques à un autre média, fiche gardée (Q138 A) : `Duplicate[]`. */
+  mediaDuplicate: "media-duplicate",
   /** « Voir dans la bibliothèque » depuis une visionneuse seule (VIEW-61, réponse Q71 C) : média à ouvrir. */
   showMedia: "voir-media",
 } as const;

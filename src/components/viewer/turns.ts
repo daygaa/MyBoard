@@ -9,7 +9,7 @@ import { create } from "zustand";
 
 import { api, markTurned, type MediaItem } from "@/lib/api";
 import { queryClient } from "@/lib/queryClient";
-import { usePreviews } from "@/stores/previews";
+import { readyBits, usePreviews } from "@/stores/previews";
 import { useViewer } from "@/stores/viewer";
 import { runExternal } from "./externalOpen";
 import { prepareTurned } from "./imageCache";
@@ -17,14 +17,36 @@ import { prepareTurned } from "./imageCache";
 /** Attente après la dernière rotation avant d'écrire le fichier (réponse Q67 A). */
 const SETTLE_MS = 500;
 
+/** Rotation juste écrite, vue par la vignette de la grille (VIEW-93, 93.1) : empreinte d'avant (`from`) et d'après
+ *  (`to`), quarts de tour écrits, grands aperçus prêts juste avant (bits de stores/previews.ts). */
+export type Settling = { from: string; to: string; quarters: number; previews: number };
+
 type Turns = {
   /** Quarts de tour (sens horaire, 1 à 3) affichés en plus de la fiche, par média : pas encore écrits, ou en cours. */
   ahead: Record<number, number>;
   /** Médias dont une rotation est en cours d'écriture. */
   writing: Record<number, true>;
+  /** Rotations écrites dont la vignette n'a peut-être pas encore son image d'après. */
+  settling: Record<number, Settling>;
 };
 
-const useTurns = create<Turns>(() => ({ ahead: {}, writing: {} }));
+const useTurns = create<Turns>(() => ({ ahead: {}, writing: {}, settling: {} }));
+
+/** Rotation juste écrite de ce média, tant que sa vignette n'a pas son image d'après (VIEW-93). */
+export const useSettling = (id: number) => useTurns((s) => s.settling[id]);
+
+/** La vignette montre l'image d'après (ou n'en a plus besoin) : la rotation écrite est oubliée. */
+export function settled(id: number, to: string) {
+  useTurns.setState((s) => {
+    if (s.settling[id]?.to !== to) return s;
+    const settling = { ...s.settling };
+    delete settling[id];
+    return { settling };
+  });
+}
+
+/** Vignette jamais affichée (hors de l'écran) : la rotation écrite est oubliée au plus tard après ce délai. */
+const SETTLE_FORGET_MS = 5000;
 
 /** Quarts de tour à ajouter à l'affichage de ce média (0 à 3). */
 export const useTurnsAhead = (id: number) => useTurns((s) => s.ahead[id] ?? 0);
@@ -52,6 +74,8 @@ function addAhead(s: Turns, id: number, quarters: number): Turns["ahead"] {
 
 /** Quarts de tour affichés, pas encore envoyés, par média. */
 const unsent = new Map<number, number>();
+/** Empreinte de la fiche à la première rotation pas encore envoyée, par média (vignette d'avant, VIEW-93). */
+const unsentFrom = new Map<number, string>();
 let writes: Promise<void> = Promise.resolve();
 let settle: ReturnType<typeof setTimeout> | undefined;
 /** R (ou Maj+R) enfoncé : rien n'est écrit avant son relâchement ; l'attente de 0,5 s part de là. Sinon, avec la
@@ -61,6 +85,7 @@ let held = false;
 /** Quart de tour (R, Maj+R, ↺ ↻, menu) : à l'écran tout de suite ; fichier écrit 0,5 s après la dernière rotation. */
 export function rotateMedia(item: MediaItem, clockwise: boolean) {
   const q = clockwise ? 1 : 3;
+  if (!unsent.has(item.id)) unsentFrom.set(item.id, item.hash);
   unsent.set(item.id, mod4((unsent.get(item.id) ?? 0) + q));
   useTurns.setState((s) => ({ ahead: addAhead(s, item.id, q) }));
   later();
@@ -84,14 +109,16 @@ export function writeTurns() {
   clearTimeout(settle);
   held = false;
   for (const [id, quarters] of unsent) {
+    const from = unsentFrom.get(id);
     unsent.delete(id);
-    if (quarters) write(id, quarters);
+    unsentFrom.delete(id);
+    if (quarters) write(id, quarters, from);
   }
 }
 
 const LABELS: Record<number, string> = { 1: "Tourner à droite", 2: "Tourner d'un demi-tour", 3: "Tourner à gauche" };
 
-function write(id: number, quarters: number) {
+function write(id: number, quarters: number, from: string | undefined) {
   writes = writes.then(async () => {
     useTurns.setState((s) => ({ writing: { ...s.writing, [id]: true } }));
     const result: { item?: MediaItem } = {};
@@ -102,6 +129,10 @@ function write(id: number, quarters: number) {
     const viewer = useViewer.getState();
     const before = updated && viewer.open && viewer.item?.id === id ? viewer.item : null;
     const turned = updated && (!before || updated.hash !== before.hash);
+    // Vignette de la grille (VIEW-93, 93.1) : tant qu'elle montre la fiche d'avant, elle garde ces quarts de tour et
+    // ses grands aperçus ; puis l'image d'avant reste par-dessus jusqu'à ce que celle d'après soit chargée (MediaTile).
+    const settle: Settling | null =
+      updated && turned && from && updated.hash !== from ? { from, to: updated.hash, quarters, previews: readyBits(id) } : null;
     if (turned) {
       // Fichier tourné : nouvelle empreinte, adresses neuves (rien de gardé par la fenêtre n'est resservi, retour 60.8),
       // grands aperçus à refaire.
@@ -127,11 +158,13 @@ function write(id: number, quarters: number) {
     useTurns.setState((s) => {
       const writing = { ...s.writing };
       delete writing[id];
-      return { ahead: addAhead(s, id, -quarters), writing };
+      return { ahead: addAhead(s, id, -quarters), writing, settling: settle ? { ...s.settling, [id]: settle } : s.settling };
     });
     if (before && updated) viewer.show(viewer.index, updated, viewer.total);
     if (updated) {
-      void queryClient.invalidateQueries({ queryKey: ["media"] });
+      void queryClient.invalidateQueries({ queryKey: ["media"] }).finally(() => {
+        if (settle) setTimeout(() => settled(id, settle.to), SETTLE_FORGET_MS);
+      });
       void queryClient.invalidateQueries({ queryKey: ["solo"] });
     }
   });

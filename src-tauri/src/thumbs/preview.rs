@@ -96,6 +96,26 @@ impl PreviewService {
         *size = (*size - bytes).max(0);
     }
 
+    /// Grands aperçus rangés sous ces empreintes effacés (faits peut-être d'un autre contenu que le leur : VIEW-92) : ils
+    /// seront refaits depuis le fichier à leur prochaine demande.
+    pub fn drop_hashes(&self, hashes: &[String]) -> anyhow::Result<()> {
+        let mut bytes = 0;
+        {
+            let mut store = self.inner.store.lock().unwrap();
+            let tx = store.transaction()?;
+            for chunk in hashes.chunks(500) {
+                let marks = vec!["?"; chunk.len()].join(",");
+                for table in store::PREVIEW_TABLES {
+                    bytes += tx.query_row(&format!("SELECT COALESCE(SUM(bytes), 0) FROM {table} WHERE hash IN ({marks})"), params_from_iter(chunk), |r| r.get::<_, i64>(0))?;
+                    tx.execute(&format!("DELETE FROM {table} WHERE hash IN ({marks})"), params_from_iter(chunk))?;
+                }
+            }
+            tx.commit()?;
+        }
+        self.forget(bytes);
+        Ok(())
+    }
+
     /// Fichiers revus (réimportés, emplacement rebranché, LIB-05, LIB-14) : les aperçus ratés seront réessayés.
     pub fn retry_failed(&self) {
         self.inner.queue.lock().unwrap().failed.clear();

@@ -5,12 +5,17 @@
 //! l'empreinte est recalculée. Contenu changé : fiche mise à jour comme à un réimport (empreinte, poids, date, dimensions
 //! d'une image ; tags, favoris, notes et dossiers gardés) et miniatures refaites depuis le fichier. Même contenu (fichier
 //! seulement réenregistré) : seules la date et le poids de la fiche suivent. Un autre média ayant déjà exactement ce
-//! contenu : rien ne change (comme pour une rotation, `media/rotate`).
+//! contenu (doublon) : la fiche garde son empreinte, ses miniatures et ses dimensions, seules sa date et son poids
+//! suivent (le fichier n'est plus relu à chaque ouverture) ; l'utilisateur est prévenu une fois (réponse Q138 A du
+//! 30/11 ; avant : refus sans rien dire, à chaque ouverture). Fiche remise à jour : les grands aperçus rangés sous
+//! l'empreinte d'avant et sous la nouvelle sont effacés, faits peut-être d'un autre contenu (VIEW-93, 93.4).
 
 use std::path::Path;
+use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
 use rusqlite::{ErrorCode, OptionalExtension, params};
+use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::AppState;
@@ -36,6 +41,27 @@ pub fn differs(meta: &std::fs::Metadata, size: Option<i64>, modified: Option<i64
 pub fn announce(app: &AppHandle, ids: &[i64]) {
     let _ = app.emit("media-refreshed", ids);
     let _ = app.emit("library-changed", ());
+}
+
+/// Fichier modifié hors de MyBoard devenu identique à celui d'un autre média (Q138 A) : de quoi prévenir l'utilisateur.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Duplicate {
+    file_name: String,
+    path: String,
+    other_name: String,
+    other_path: String,
+}
+
+/// Doublons trouvés, pas encore annoncés à l'interface.
+static DUPLICATES: Mutex<Vec<Duplicate>> = Mutex::new(Vec::new());
+
+/// Doublons trouvés depuis la dernière annonce : envoyés à l'interface (une pop-in).
+pub fn announce_duplicates(app: &AppHandle) {
+    let found: Vec<Duplicate> = std::mem::take(&mut *DUPLICATES.lock().unwrap());
+    if !found.is_empty() {
+        let _ = app.emit("media-duplicate", found);
+    }
 }
 
 /// Fiche du média `id` remise à jour si son fichier a été modifié hors de MyBoard ; `true` si son contenu a changé
@@ -75,12 +101,22 @@ pub fn refresh(state: &AppState, id: i64) -> anyhow::Result<bool> {
     match updated {
         Err(rusqlite::Error::SqliteFailure(e, _)) if e.code == ErrorCode::ConstraintViolation => {
             eprintln!("[fichier modifié] {} : un autre média a déjà ce contenu ; fiche gardée", path.display());
+            db.execute("UPDATE media SET size = ?1, file_modified_at = ?2 WHERE id = ?3", params![now_size, now_modified, id])?;
+            let other: Option<(String, String)> =
+                db.query_row("SELECT file_name, path FROM media WHERE hash = ?1", [&now_hash], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+            let file_name: String = db.query_row("SELECT file_name FROM media WHERE id = ?1", [id], |r| r.get(0))?;
+            if let Some((other_name, other_path)) = other {
+                DUPLICATES.lock().unwrap().push(Duplicate { file_name, path: path.display().to_string(), other_name, other_path });
+            }
             Ok(false)
         }
         Err(e) => Err(e.into()),
         Ok(n) => {
             drop(db);
             if n > 0 {
+                if let Err(e) = state.previews.drop_hashes(&[hash, now_hash]) {
+                    eprintln!("[fichier modifié] {} : grands aperçus : {e:#}", path.display());
+                }
                 state.thumbs.wake();
             }
             Ok(n > 0)
@@ -90,8 +126,12 @@ pub fn refresh(state: &AppState, id: i64) -> anyhow::Result<bool> {
 
 /// `refresh` hors du fil de la fenêtre ; une erreur (fichier illisible…) compte comme « rien de changé ».
 pub async fn refresh_apart(app: &AppHandle, id: i64) -> bool {
-    let app = app.clone();
-    let done = tauri::async_runtime::spawn_blocking(move || refresh(&app.state::<AppState>(), id)).await;
+    let done = tauri::async_runtime::spawn_blocking({
+        let app = app.clone();
+        move || refresh(&app.state::<AppState>(), id)
+    })
+    .await;
+    announce_duplicates(app);
     match done.map_err(anyhow::Error::from).and_then(|r| r) {
         Ok(changed) => changed,
         Err(e) => {

@@ -3,6 +3,19 @@
 Format : une entrée par tâche livrée, la plus récente en haut. Les IDs renvoient à `docs/SPEC.md`.
 La colonne « Backup » renvoie au dossier `Backups/vX` correspondant.
 
+## Lot R10, 6e tour : fichier modifié vu en le quittant, images sans trou ni retour en arrière, image tournée prête à sa réouverture (30/11/2026) — Backup v169
+
+SPEC : LIB-19 `[~]`, VIEW-92 `[~]`, VIEW-93 `[~]`, VIEW-94 `[~]`.
+
+- Un fichier modifié par un autre programme pendant qu'il est ouvert dans la visionneuse (Photos de Windows écrit ~2 s
+  après la rotation) est revérifié quand on le quitte : sa fiche et sa miniature sont à jour au retour à la grille.
+- Un fichier modifié devenu identique à un autre fichier de la bibliothèque : un message le signale une fois.
+- Une image tournée puis rouverte depuis la grille s'affiche nette d'un coup, sans repasser par sa miniature.
+- Juste après une rotation, la vignette ne montre plus l'ancienne miniature non tournée ni une miniature moins nette :
+  l'image d'avant reste, tournée, jusqu'à la nouvelle. Une miniature refaite laisse l'ancienne affichée en attendant,
+  et la visionneuse n'a plus d'écran noir à l'ouverture d'un fichier modifié hors de MyBoard.
+- Au premier lancement, les miniatures et les grands aperçus des médias déjà tournés par MyBoard sont refaits une fois.
+
 ## Lot R10, 5e tour : vidéo tournée sans coupure, miniatures justes après une rotation, fichier modifié hors de MyBoard (29/11/2026) — Backup v168
 
 SPEC : VIEW-90 `[~]`, VIEW-91 `[~]`, LIB-19 `[~]`.

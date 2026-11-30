@@ -17,6 +17,8 @@
 // RAW d'appareil photo (VIEW-63) : son aperçu intégré, posé sur la miniature, en attendant l'image décodée (copie à
 // la taille de l'écran ou original) ; les voisines (1 avant, 2 après) sont décodées d'avance comme toute image.
 // Fiche de la grille lue avant la fin de la miniature : dimensions reprises de `thumbs-ready` ou de l'aperçu (VIEW-64).
+// Fiche remise à jour à l'ouverture (fichier modifié hors de MyBoard, LIB-19) : miniature de l'empreinte d'avant
+// jusqu'à la nouvelle (VIEW-93, carry.ts).
 // Rotation d'affichage (VIEW-60) : tout ce qui précède est posé dans un cadre tourné d'un ou plusieurs quarts de tour,
 // ceux de la fiche plus ceux pas encore écrits (R maintenu, retour 60.7, turns.ts). Original pas encore affiché quand
 // l'image tourne : demande annulée, chargement ignoré (VIEW-87) ; zoom remis à l'ajusté à la rotation (VIEW-86).
@@ -29,7 +31,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { THUMB, directUrl, isCameraRaw, jpegUrl, mediaUrl, rawPreviewUrl, turnsOf, type MediaItem } from "@/lib/api";
+import { THUMB, directUrl, isCameraRaw, jpegUrl, mediaUrl, rawPreviewUrl, thumbUrl, turnsOf, type MediaItem } from "@/lib/api";
 import { myboardDefault } from "@/components/solo/solo";
 import { openContextMenuAsync } from "@/lib/contextMenu";
 import { useEscape } from "@/lib/escape";
@@ -40,6 +42,7 @@ import { useViewer } from "@/stores/viewer";
 import { hideCopy, showCopy } from "./copyCanvas";
 import { fitToCopy } from "./copyFit";
 import { fixSize } from "./fixSize";
+import { carriedHash } from "./carry";
 import { canCopy, pauseCopies, readyBitmap, turnedSize, whenReady } from "./imageCache";
 import { imageMenu } from "./mediaMenus";
 import { stageThumb } from "./navigation";
@@ -183,6 +186,8 @@ export function ImageStage({ item: current, onClose, opening = false }: { item: 
   const previewReady = usePreviewReady(item.id, 640);
   /** Aperçu du RAW : en charge, affiché, ou absent (pas d'aperçu lisible, retour 64.1). */
   const [rawPreview, setRawPreview] = useState<"loading" | "shown" | "none">("loading");
+  /** Empreinte d'avant une remise à jour de la fiche à l'ouverture : sa miniature tient la place (VIEW-93, 93.2). */
+  const [carry] = useState(() => carriedHash(item));
   /** Miniature en échec (pas encore refaite sous une nouvelle empreinte…) : retirée. */
   const [thumbFailed, setThumbFailed] = useState(false);
   const side = Math.min(natural.w, natural.h);
@@ -233,6 +238,16 @@ export function ImageStage({ item: current, onClose, opening = false }: { item: 
               alt=""
               draggable={false}
               onError={() => setThumbFailed(true)}
+              className="absolute"
+              style={{ left: (natural.w - side) / 2, top: (natural.h - side) / 2, width: side, height: side }}
+            />
+          )}
+          {/* Fiche remise à jour à l'ouverture (LIB-19) : miniature d'avant jusqu'à la nouvelle (VIEW-93, 93.2, carry.ts). */}
+          {!bitmap && !covered && (!thumbReady || thumbFailed) && carry && side > 0 && (
+            <img
+              src={thumbUrl(carry)}
+              alt=""
+              draggable={false}
               className="absolute"
               style={{ left: (natural.w - side) / 2, top: (natural.h - side) / 2, width: side, height: side }}
             />

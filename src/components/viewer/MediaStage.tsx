@@ -14,6 +14,7 @@ import { mediaUrl, type MediaItem } from "@/lib/api";
 import { checkApi } from "@/lib/libraryCheck";
 import { useViewer } from "@/stores/viewer";
 import { UnplayableVideo } from "./ConvertVideo";
+import { carryFrom } from "./carry";
 import { shownAsImage } from "./imageCache";
 import { ImageStage } from "./ImageStage";
 import { LostStage } from "./LostStage";
@@ -62,6 +63,9 @@ function AudioStage({ item, onClose }: { item: MediaItem; onClose: () => void })
 
 /** `opening` : média ouvert depuis la grille, aucune flèche encore (image : original demandé aussitôt, VIEW-53). */
 export function MediaStage({ item, onClose, opening }: { item: MediaItem; onClose: () => void; opening: boolean }) {
+  // Fichier vérifié à l'ouverture (VIEW-65, LIB-19), et de nouveau en le quittant (fermeture, autre média ; réponse
+  // Q139 A du 30/11) : un programme qui écrit en retard (Photos de Windows : ~2 s après le dernier Ctrl+R) a pu le
+  // changer pendant qu'il était ouvert ; sa fiche et sa miniature sont alors remises à jour pour le retour à la grille.
   useEffect(() => {
     if (item.offline) return;
     let live = true;
@@ -69,11 +73,15 @@ export function MediaStage({ item, onClose, opening }: { item: MediaItem; onClos
       .checkFile(item.id)
       .then((now) => {
         const v = useViewer.getState();
-        if (live && now && v.open && v.item?.id === item.id) v.show(v.index, now, v.total);
+        if (!live || !now || !v.open || v.item?.id !== item.id) return;
+        // Fiche remise à jour : l'image d'avant reste à l'écran jusqu'à la nouvelle (VIEW-93, 93.2).
+        if (now.hash !== item.hash) carryFrom(item, now);
+        v.show(v.index, now, v.total);
       })
       .catch(() => undefined);
     return () => {
       live = false;
+      void checkApi.checkFile(item.id).catch(() => undefined);
     };
   }, [item.id, item.offline]);
   if (item.missing || item.offline) return <LostStage key={item.id} item={item} onClose={onClose} />;

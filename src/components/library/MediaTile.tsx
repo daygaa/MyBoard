@@ -36,6 +36,7 @@ import { useViewer } from "@/stores/viewer";
 import { useTurnsAhead } from "@/components/viewer/turns";
 import { loadSelection } from "./selectionMenu";
 import { tileMenu } from "./tileMenu";
+import { coverDone, coverOf, hadPreview, noteShown, staleHash, useTurnCover } from "./useTurnCover";
 
 const SHEETS = ["xls", "xlsx", "xlsm", "ods", "csv"];
 const WORD = ["doc", "docx", "odt"];
@@ -221,10 +222,19 @@ export const MediaTile = memo(function MediaTile({ item, index, pageSize, compac
   const ready = status === THUMB.ready && !failed;
   const small = thumbSize === 128;
   const preview = thumbSize === 640 || thumbSize === 1280 ? thumbSize : null;
-  const previewReady = usePreview(ref, item.id, ready && preview !== previewFailed ? preview : null);
+  // Rotation juste écrite (VIEW-93, useTurnCover.ts) : fiche d'avant encore là : ses quarts de tour et son grand aperçu
+  // restent ; fiche d'après : l'image d'avant reste par-dessus jusqu'à ce que la sienne soit chargée.
+  const { before, after } = useTurnCover(item.id, item.hash);
+  const wantsPreview = ready && preview !== previewFailed ? preview : null;
+  const previewReady = usePreview(ref, item.id, wantsPreview) || hadPreview(before, wantsPreview);
   // Dimensions affichées : rotation d'affichage comprise (VIEW-60).
   // Quarts de tour affichés, pas encore écrits (menu « Tourner », écrit 0,5 s après : réponse Q67 A) compris.
-  const rotation = (item.rotation ?? 0) + useTurnsAhead(item.id);
+  const rotation = (item.rotation ?? 0) + useTurnsAhead(item.id) + (before?.quarters ?? 0);
+  const cover = after && coverOf(after, rotation, wantsPreview, small && !smallFailed);
+  // Miniatures refaites (fiche remise à jour, LIB-19) : l'ancienne reste jusqu'à la nouvelle (VIEW-93, 93.3 : vignette
+  // vide 0,45 à 0,75 s ; useTurnCover.ts).
+  if (ready) noteShown(item.id, item.hash);
+  const stale = !ready && !failed && status === THUMB.todo ? staleHash(item.id, item.hash) : null;
   const { w: width, h: height } = shownSize({ width: update?.width ?? item.width, height: update?.height ?? item.height, rotation });
   const turn = turnStyle({ rotation });
   const duration = update?.durationMs ?? item.durationMs;
@@ -267,6 +277,7 @@ export const MediaTile = memo(function MediaTile({ item, index, pageSize, compac
             draggable={false}
             // Miniature 128 px pas encore créée (ancienne bibliothèque) : on prend la 320 px.
             onError={() => (small && !smallFailed ? setSmallFailed(true) : setFailed(true))}
+            onLoad={() => !wantsPreview && coverDone(item.id, after, false)}
             className="h-full w-full object-cover"
             style={turn}
           />
@@ -278,15 +289,27 @@ export const MediaTile = memo(function MediaTile({ item, index, pageSize, compac
               decoding="async"
               draggable={false}
               // Apparaît une fois chargé, par-dessus la miniature : pas de case vide entre les deux.
-              onLoad={(e) => (e.currentTarget.dataset.loaded = "")}
+              onLoad={(e) => {
+                e.currentTarget.dataset.loaded = "";
+                coverDone(item.id, after, true);
+              }}
               onError={() => setPreviewFailed(preview)}
               className="absolute inset-0 h-full w-full object-cover opacity-0 transition-opacity duration-200 data-loaded:opacity-100"
               style={turn}
             />
           )}
         </div>
+      ) : stale ? (
+        <div className="absolute inset-0 transition-transform duration-300 group-hover:scale-105">
+          <img src={thumbUrl(stale, small ? "small" : "normal")} alt="" draggable={false} className="h-full w-full object-cover" style={turn} />
+        </div>
       ) : (
         <Placeholder item={item} status={failed ? THUMB.error : status} compact={compact} />
+      )}
+      {cover && (
+        <div className="absolute inset-0 transition-transform duration-300 group-hover:scale-105">
+          <img src={cover.src} alt="" draggable={false} className="h-full w-full object-cover" style={cover.style} />
+        </div>
       )}
 
       {/* Dégradé du survol, sur toute la vignette. */}

@@ -5,6 +5,8 @@ import { useEffect } from "react";
 import { listen } from "@tauri-apps/api/event";
 
 import { EVENTS, api, type FailedFile, type ImportSnapshot, type PreviewKey, type ThumbUpdate } from "@/lib/api";
+import { addDuplicates, type Duplicate } from "@/components/library/DuplicateNotice";
+import { markRefreshed } from "@/components/library/useTurnCover";
 import { checkApi, type CheckState } from "@/lib/libraryCheck";
 import { watchTagJobs } from "@/lib/tagJobs";
 import { refreshTags } from "@/lib/tagManager";
@@ -27,7 +29,13 @@ export function useBackendEvents() {
       // Fichier supprimé pendant la séance (VIEW-65) : la visionneuse montre aussitôt sa miniature et le bandeau.
       listen<{ id: number; path: string }[]>(EVENTS.mediaMissing, (event) => useViewer.getState().markMissing(event.payload)),
       // Fichier modifié hors de MyBoard (LIB-19) : nouvelle empreinte, grands aperçus à redemander.
-      listen<number[]>(EVENTS.mediaRefreshed, (event) => usePreviews.getState().forget(event.payload)),
+      // Leurs vignettes gardent l'ancienne miniature jusqu'à la nouvelle (VIEW-93, 93.3).
+      listen<number[]>(EVENTS.mediaRefreshed, (event) => {
+        usePreviews.getState().forget(event.payload);
+        markRefreshed(event.payload);
+      }),
+      // Fichier modifié devenu identique à un autre média : fiche gardée, l'utilisateur est prévenu (Q138 A).
+      listen<Duplicate[]>(EVENTS.mediaDuplicate, (event) => addDuplicates(event.payload)),
       // Médias supprimés pour de bon (DEL-02) : leurs états gardés par numéro sont oubliés.
       listen<number[]>(EVENTS.mediaDeleted, (event) => {
         forgetFavorites(event.payload);

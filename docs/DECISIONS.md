@@ -2255,6 +2255,28 @@ outils de test vivaient dans un dossier temporaire qui change à chaque session,
   vérification : image entièrement vide après 800 % puis minimum (2 fois sur 8), éclair à la fin d'un dézoom, 2 images
   de retard au début d'un zoom. `will-change` reste permanent ; à reprendre avec VIEW-82.
 
+## D-091 — Fichier modifié vu aussi en le quittant, doublon signalé, images d'avant gardées, réparation unique (lot R10, 30/11/2026)
+
+- LIB-19 (réponse Q139 A, après Q136 : ni surveillance des dossiers, ni revérification de l'écran, ni Ctrl+R) : la
+  vérification de `check_file` (D-090) se fait à l'ouverture du fichier dans la visionneuse ET quand on le quitte
+  (fermeture, autre média ; nettoyage de l'effet de `MediaStage`). Raison : Photos de Windows écrit 1,6 à 2,2 s après
+  le dernier Ctrl+R (`.jpg.~tmp`, puis remplacement) ; une ouverture plus rapide vérifiait un fichier pas encore écrit.
+- Doublon (Q138 A) : contenu devenu identique à celui d'un autre média : la fiche garde son empreinte (unicité), seuls
+  sa date et son poids suivent (plus relu à chaque ouverture) ; événement `media-duplicate`, pop-in une fois
+  (`DuplicateNotice.tsx`).
+- Fiche remise à jour (VIEW-93, 93.4) : grands aperçus (`previews`, `previews_large`) rangés sous l'empreinte d'avant
+  et sous la nouvelle effacés (`PreviewService::drop_hashes`), refaits depuis le fichier à la demande.
+- Images d'avant gardées (VIEW-93, Q135 C puis Q137 A) : rotation écrite : la vignette de la fiche d'avant garde ses
+  quarts de tour et son grand aperçu, celle d'après garde l'image d'avant par-dessus jusqu'à la sienne, au plus 1,5 s
+  (`settling` de `turns.ts`, `useTurnCover.ts`) ; fiche remise à jour : la vignette garde l'ancienne miniature pendant
+  qu'elle est refaite (empreinte notée hors de la vignette, que MediaGrid recrée à chaque empreinte, et servie aux
+  seuls médias de `media-refreshed`) ; la visionneuse montre la miniature d'avant jusqu'à la nouvelle (`carry.ts`).
+- VIEW-94 : `prepareTurned` prépare la copie du fichier tourné même quand la scène est gardée (D-089), sans l'attendre.
+- VIEW-92 (Q133 A) : réparation unique au lancement (`thumbs/repair.rs`, réglage `repair.view92` de `settings`) :
+  médias de `turned_hashes` : miniatures refaites (`thumb_status` « à faire »), grands aperçus de leurs empreintes
+  actuelles et d'avant effacés. WebView2 ne garde pas les miniatures sur le disque (cache vide vérifié) : rien d'autre
+  à oublier.
+
 ## D-090 — Vidéo tournée sans coupure, miniatures jamais recopiées fausses, fichier modifié hors de MyBoard (lot R10, 29/11/2026)
 
 - VIEW-90 (remplace le retour 60.3) : une vidéo MP4 / MOV lue directement sur le disque (D-054) garde sa scène après
