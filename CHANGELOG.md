@@ -3,6 +3,17 @@
 Format : une entrée par tâche livrée, la plus récente en haut. Les IDs renvoient à `docs/SPEC.md`.
 La colonne « Backup » renvoie au dossier `Backups/vX` correspondant.
 
+## Lot R11 : zoom sans image en morceaux, pixels nets à 800 % (03/12/2026) — Backup v171
+
+SPEC : VIEW-89 `[~]`, VIEW-82 `[~]` ; D-093.
+
+- Après des zooms et dézooms rapides, l'image ne s'affiche plus en morceaux noirs (ni le panneau des tags, ni la
+  barre de titre) : la carte graphique ne dessine plus l'image plus finement que sa taille réelle, et moins finement
+  quand on dézoome. Zoom aussi fluide qu'avant, deux fois moins de mémoire graphique ; l'image au minimum après un
+  zoom est la même qu'à l'ouverture (avant : un peu crénelée).
+- Au zoom maximal, 800 %, chaque pixel de l'image devient un carré net ; l'image reste lissée à tous les zooms en
+  dessous.
+
 ## Lot R10, 7e tour : vignette sans retour en arrière, image jamais ouverte dans une rotation d'avant, image tournée aussitôt prête (02/12/2026) — Backup v170
 
 SPEC : VIEW-94 `[~]` (94.1, 94.2, 94.3).

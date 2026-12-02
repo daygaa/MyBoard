@@ -2232,6 +2232,23 @@ outils de test vivaient dans un dossier temporaire qui change à chaque session,
 - Adresse directe des fichiers (`directUrl`, D-053) suivie de `?v=<empreinte>` : un fichier tourné garde son chemin,
   la fenêtre ne doit pas reprendre l'ancien.
 
+## D-093 — Zoom de la visionneuse : `will-change` sur l'original, pas sur le cadre zoomé (lot R11, 02/12/2026)
+
+- VIEW-89 : avec `will-change: transform` sur le cadre zoomé (copie, miniatures et original dedans), le moteur de la
+  fenêtre garde pour ce calque l'échelle de dessin du plus fort zoom atteint (il ne la baisse jamais au dézoom) ;
+  revenu à l'ajusté, tout le calque est visible à cette échelle : bien plus de morceaux que sa réserve de mémoire,
+  commune à toute la page. Il en abandonne : image en morceaux noirs, panneau des tags et barre de titre aussi.
+  Reproduit sur l'écran 1080 (02/12, 6 fois sur 7).
+- Choix : plus de `will-change` sur le cadre ; posé sur l'`<img>` de l'original seul (`ImageStage.tsx`). Un calque
+  qui ne contient qu'une image est dessiné au plus à la taille réelle du fichier, et moins finement quand on dézoome :
+  mémoire bornée. Copie (canevas unique, D-051) et miniatures sont dessinées avec la page, à l'échelle affichée.
+  Mesuré sur la page de la v170 (X1) : 0 manquant sur 12 essais, aucun éclair, même fluidité, mémoire graphique 416
+  à 532 Mo au lieu de 811.
+- Écartés : `will-change` seulement pendant un geste (essai du 28/11 : image vide, éclairs, retard au début du
+  zoom) ; `will-change` retiré puis remis au repos (E1, 02/12 : toute la visionneuse vide 60 à 200 ms) ; décodage
+  synchrone de l'original (E2 : sans effet) ; dessin de la partie visible dans un canevas (réécriture lourde).
+- Vidéos : inchangées (`will-change` déjà sur l'élément `<video>`, qui n'est pas dessiné en morceaux).
+
 ## D-092 — Fichier réécrit annoncé à l'interface, copies d'images liées à leur contenu, copie tournée (lot R10, 7e tour, 02/12/2026)
 
 - Événement `media-rewritten` (Rust → interface ; `library_check/changed.rs` : `Rewritten`, `note_rewritten`,

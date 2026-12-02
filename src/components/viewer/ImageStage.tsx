@@ -48,7 +48,7 @@ import { imageMenu } from "./mediaMenus";
 import { stageThumb } from "./navigation";
 import { clearReplacesTurned, keptTurns, mod4, replacesTurned, turnPending, useTurnsAhead, writingTurns } from "./turns";
 import { Centered, UnreadableCard } from "./UnreadableCard";
-import { ANIM_MS, useZoom, type Size } from "./useZoom";
+import { ANIM_MS, MAX_ZOOM, useZoom, type Size } from "./useZoom";
 import { ZoomBadge } from "./ZoomBadge";
 
 
@@ -225,7 +225,9 @@ export function ImageStage({ item: current, onClose, opening = false }: { item: 
           transform: `translate(-50%, -50%) translate(${view.tx}px, ${view.ty}px) scale(${view.scale})`,
           // Animation uniquement pour le clic (ZOOM-07) ; molette et glisser suivent la main.
           transition: animate ? `transform ${ANIM_MS}ms ease-out` : undefined,
-          willChange: "transform",
+          // Pas de `will-change` sur ce cadre (VIEW-89, D-093) : le moteur gardait pour lui l'échelle de dessin du plus
+          // fort zoom atteint ; revenu à l'ajusté, il lui fallait trop de morceaux et il en abandonnait (image en
+          // morceaux noirs, toute la page aussi). Il est posé sur l'original lui-même, plus bas.
         }}
       >
         <div
@@ -302,7 +304,18 @@ export function ImageStage({ item: current, onClose, opening = false }: { item: 
                 });
             }}
             className="absolute inset-0 h-full w-full"
-            style={{ opacity: reveal ? 1 : 0, visibility: reveal ? "visible" : "hidden", transition: reveal === "fade" ? `opacity ${FADE_MS}ms` : undefined }}
+            // `will-change` sur l'original seul (VIEW-89, D-093) : un calque qui ne contient qu'une image est dessiné au
+            // plus à sa taille réelle, et moins finement quand on dézoome ; mémoire bornée, zoom aussi fluide (mesuré).
+            // Copie et miniatures, petites, sont dessinées avec la page à l'échelle affichée.
+            style={{
+              opacity: reveal ? 1 : 0,
+              visibility: reveal ? "visible" : "hidden",
+              transition: reveal === "fade" ? `opacity ${FADE_MS}ms` : undefined,
+              willChange: "transform",
+              // Pixels nets au zoom maximal seulement (VIEW-82, Q143 : 800 %, aucun zoom en dessous) : chaque pixel de
+              // l'image devient un carré de 8 pixels d'écran. Copie et miniatures restent lissées (pas les pixels du fichier).
+              imageRendering: view.scale >= MAX_ZOOM - 0.001 ? "pixelated" : undefined,
+            }}
           />
         </div>
       </div>
