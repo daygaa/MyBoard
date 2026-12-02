@@ -18,9 +18,15 @@
 // autre programme ou une autre bibliothèque : largeur et hauteur inversées dans la fiche) ; la visionneuse corrige sa
 // boîte d'après la copie (`fitToCopy`, copyFit.ts). Sinon la copie, faite aux proportions de la base, s'affichait
 // étirée ~1 s.
+// Fichier réécrit (VIEW-94 ; rotation écrite, ou fichier modifié ailleurs : événement `media-rewritten`) : les copies de
+// ce média faites d'un autre contenu que leur empreinte sont oubliées, et celles demandées avant le changement jetées
+// à leur arrivée (94.2 : une copie rangée sous une empreinte qui n'était pas la sienne ressortait quand des rotations
+// ramenaient le fichier à cette empreinte, image d'une rotation d'avant ~1 s) ; seule l'orientation changée : la copie
+// d'avant sert aussitôt, tournée (94.3, orientation.ts).
 
-import { directUrl, mediaUrl, type MediaItem } from "@/lib/api";
+import { directUrl, mediaUrl, type MediaItem, type Rewrite } from "@/lib/api";
 import { fitInside, fitToCopy } from "./copyFit";
+import { rotateBitmap, turnedValue } from "./orientation";
 import type { Size } from "./useZoom";
 
 /** Mémoire réservée aux images gardées (choix de l'utilisateur). */
@@ -36,7 +42,9 @@ let idleTimer: ReturnType<typeof setTimeout> | undefined;
 /** Copies terminées par le fil actuel. */
 let done = 0;
 
-type Entry = { bitmap: ImageBitmap | null; bytes: number };
+/** `id` : numéro du média ; `started` / `done` : demande au fil à part et arrivée (ms) ; `orient` : valeur d'orientation
+ *  des octets décodés ; `rough` : copie tournée qui manque de pixels, remplacée par la copie neuve dès son arrivée. */
+type Entry = { id: number; bitmap: ImageBitmap | null; bytes: number; started?: number; done?: number; orient?: number | null; rough?: boolean };
 type Job = { item: MediaItem; w: number; h: number };
 
 /** Ordre d'utilisation : la plus ancienne en premier (Map garde l'ordre d'ajout). */
@@ -48,6 +56,15 @@ let queue: Job[] = [];
 const busy = new Map<string, Job>();
 let keep = new Set<string>();
 let worker: Worker | null = null;
+/** Dernière réécriture connue du fichier, par média (VIEW-94, 94.2) : nouvelle empreinte et moment du changement. */
+const changes = new Map<number, { hash: string; at: number }>();
+/** Copie demandée avant la dernière réécriture du fichier, ou pour une autre empreinte (fiche dépassée). */
+function outdated(id: number, hash: string, started: number): boolean {
+  const c = changes.get(id);
+  return !!c && (c.hash !== hash || started < c.at);
+}
+/** Copie oubliée peut-être encore à l'écran : fermée un peu plus tard. */
+const CLOSE_LATER_MS = 3000;
 /** En attente d'une copie (scène affichée sans copie) : prévenues quand elle est prête, ou impossible (null). */
 const waiting = new Map<string, Set<(bitmap: ImageBitmap | null) => void>>();
 
@@ -92,12 +109,14 @@ function notify(id: string, bitmap: ImageBitmap | null) {
   waiting.delete(id);
 }
 
-function forget(id: string) {
+function forget(id: string, later = false) {
   const e = entries.get(id);
   if (!e) return;
   entries.delete(id);
   total -= e.bytes;
-  e.bitmap?.close();
+  const bitmap = e.bitmap;
+  if (later) setTimeout(() => bitmap?.close(), CLOSE_LATER_MS);
+  else bitmap?.close();
 }
 
 /** Oublie les plus anciennes au-delà de la limite, sauf le média affiché et ses voisins. */
@@ -121,10 +140,13 @@ export function pauseCopies(on: boolean) {
 function next() {
   while (!paused && busy.size < PARALLEL && queue.length > 0) {
     const job = queue.shift()!;
+    const started = Date.now();
+    const entry = entries.get(job.item.hash);
+    if (entry) entry.started = started;
     busy.set(job.item.hash, job);
     worker ??= createWorker();
     const full = { w: job.item.width ?? 0, h: job.item.height ?? 0 };
-    worker.postMessage({ id: job.item.hash, url: directUrl(job.item), fallback: mediaUrl(job.item), w: job.w, full, max: screenMax() });
+    worker.postMessage({ id: job.item.hash, url: directUrl(job.item), fallback: mediaUrl(job.item), w: job.w, full, max: screenMax(), started });
   }
   clearTimeout(idleTimer);
   if (busy.size === 0 && queue.length === 0) idleTimer = setTimeout(stopWorker, IDLE_MS);
@@ -139,13 +161,19 @@ function stopWorker() {
 
 function createWorker(): Worker {
   const w = new Worker(new URL("./imageCache.worker.ts", import.meta.url), { type: "module" });
-  w.onmessage = (e: MessageEvent<{ id: string; bitmap: ImageBitmap | null }>) => {
-    const { id, bitmap } = e.data;
+  w.onmessage = (e: MessageEvent<{ id: string; bitmap: ImageBitmap | null; orient: number | null; started: number }>) => {
+    const { id, orient, started } = e.data;
+    let bitmap = e.data.bitmap;
     busy.delete(id);
     if (++done >= RECYCLE) stopWorker();
     const entry = entries.get(id);
-    // Copie déjà faite entre-temps : elle reste.
-    if (entry?.bitmap && bitmap) {
+    // Demandée avant une réécriture du fichier, ou d'après une fiche dépassée (VIEW-94, 94.2) : jetée.
+    if (bitmap && entry && outdated(entry.id, id, started)) {
+      bitmap.close();
+      bitmap = null;
+    }
+    // Copie déjà faite entre-temps : elle reste (sauf une copie tournée qui manquait de pixels, 94.3).
+    if (entry?.bitmap && bitmap && !entry.rough) {
       bitmap.close();
       next();
       return;
@@ -153,15 +181,19 @@ function createWorker(): Worker {
     if (!entry || !bitmap) {
       bitmap?.close();
       // Copie déjà là : elle reste.
-      if (!entry?.bitmap) {
+      if (entry?.rough) entry.rough = false;
+      else if (!entry?.bitmap) {
         if (entry) forget(id);
         notify(id, null);
       }
     } else {
-      entry.bitmap = bitmap;
+      const rough = entry.bitmap;
+      Object.assign(entry, { bitmap, rough: false, orient, done: Date.now() });
       // Taille réelle (proportions du fichier, VIEW-83) : rarement autre que celle prévue.
       total += bitmap.width * bitmap.height * 4 - entry.bytes;
       entry.bytes = bitmap.width * bitmap.height * 4;
+      // Copie tournée remplacée : peut-être encore à l'écran.
+      if (rough) setTimeout(() => rough.close(), CLOSE_LATER_MS);
       trim();
       notify(id, bitmap);
     }
@@ -173,13 +205,16 @@ function createWorker(): Worker {
 /** Copie décodée prête d'une image (à la taille de l'écran), ou null. */
 export const readyBitmap = (id: string): ImageBitmap | null => entries.get(id)?.bitmap ?? null;
 
+/** Copie tournée qui manque de pixels, en attendant la copie neuve (VIEW-94, 94.3). */
+export const isRough = (id: string): boolean => entries.get(id)?.rough === true;
+
 /** Temps d'attente au plus de la copie d'un fichier tourné faite par le fil à part (pas de copie d'avant). */
 const TURN_WAIT_MS = 2000;
 
 /** Pose une copie neuve (`size`) pour `item` en tête de la file du fil à part, gardée près du média affiché. */
 function queueFirst(item: MediaItem, size: Size) {
   if (!entries.has(item.hash)) {
-    entries.set(item.hash, { bitmap: null, bytes: size.w * size.h * 4 });
+    entries.set(item.hash, { id: item.id, bitmap: null, bytes: size.w * size.h * 4 });
     total += size.w * size.h * 4;
   }
   keep.add(item.hash);
@@ -246,6 +281,9 @@ export function warm(items: MediaItem[], burst = false) {
   keep = new Set(items.map((i) => i.hash));
   const fresh: Job[] = [];
   for (const item of items) {
+    // Fiche dépassée (fichier réécrit depuis, VIEW-94) : pas de copie, elle serait rangée sous l'empreinte d'avant.
+    const changed = changes.get(item.id);
+    if (changed && changed.hash !== item.hash) continue;
     const old = entries.get(item.hash);
     if (old) {
       // Plus récente : remise en fin de liste ; en attente de préparation : reprend sa place dans la file.
@@ -257,7 +295,7 @@ export function warm(items: MediaItem[], burst = false) {
     }
     const size = copySize(item);
     if (!size) continue;
-    entries.set(item.hash, { bitmap: null, bytes: size.w * size.h * 4 });
+    entries.set(item.hash, { id: item.id, bitmap: null, bytes: size.w * size.h * 4 });
     total += size.w * size.h * 4;
     fresh.push({ item, ...size });
   }
@@ -278,4 +316,47 @@ export function warm(items: MediaItem[], burst = false) {
   queue = fresh;
   trim();
   next();
+}
+
+/** Copie du contenu d'avant tournée pour le nouveau (VIEW-94, 94.3, réponse Q141 A) ; elle manque de pixels dans le
+ *  nouveau sens (photo en hauteur devenue en largeur) : un peu floue, le temps d'une copie neuve depuis le fichier. */
+function placeTurned(src: ImageBitmap, fromOrient: number, item: MediaItem, quarters: number) {
+  const bitmap = rotateBitmap(src, quarters);
+  if (!bitmap) return;
+  const target = copySize(item);
+  const rough = !!target && (bitmap.width < target.w - 1 || bitmap.height < target.h - 1);
+  const now = Date.now();
+  const bytes = bitmap.width * bitmap.height * 4;
+  entries.set(item.hash, { id: item.id, bitmap, bytes, started: now, done: now, orient: turnedValue(fromOrient, quarters), rough });
+  total += bytes;
+  if (rough && target) queueFirst(item, target);
+  trim();
+  notify(item.hash, bitmap);
+}
+
+/** Fichier réécrit (VIEW-94) : copies de ce média faites d'un autre contenu oubliées (94.2) ; seule l'orientation
+ *  changée : la copie d'avant (finie avant le changement, faite de ce contenu-là : même valeur d'orientation) sert
+ *  aussitôt, tournée (94.3). `shown` : média affiché par la visionneuse ; `held` : rotation écrite visionneuse ouverte
+ *  sur ce média : sa scène s'en occupe (`prepareTurned`), la copie d'avant reste. */
+export function fileRewritten(r: Rewrite, shown: boolean, held: boolean) {
+  const { item } = r;
+  changes.set(item.id, { hash: item.hash, at: r.at });
+  const old = entries.get(r.from);
+  const usable = old?.bitmap && old.id === item.id && (old.done ?? Infinity) < r.at && old.orient != null && old.orient === r.fromOrientation ? old : null;
+  for (const [hash, e] of [...entries]) {
+    if (e.id !== item.id || e === usable) continue;
+    // Demandée depuis le changement, pour la nouvelle empreinte : faite du nouveau contenu.
+    if (hash === item.hash && (e.started ?? Infinity) >= r.at) continue;
+    forget(hash, true);
+  }
+  queue = queue.filter((j) => j.item.id !== item.id || j.item.hash === item.hash);
+  if (held) return;
+  if (usable?.bitmap) {
+    if (r.quarters && r.fromOrientation !== null && !entries.has(item.hash)) placeTurned(usable.bitmap, r.fromOrientation, item, r.quarters);
+    forget(r.from, true);
+  }
+  // Média affiché (fiche revue à son ouverture) : sa copie est faite pour la nouvelle empreinte. Sans elle (préparée
+  // pour la fiche d'avant, donc sautée), la rotation suivante par un autre programme n'avait rien à tourner.
+  const size = shown && !entries.has(item.hash) ? copySize(item) : null;
+  if (size) queueFirst(item, size);
 }

@@ -2232,6 +2232,36 @@ outils de test vivaient dans un dossier temporaire qui change à chaque session,
 - Adresse directe des fichiers (`directUrl`, D-053) suivie de `?v=<empreinte>` : un fichier tourné garde son chemin,
   la fenêtre ne doit pas reprendre l'ancien.
 
+## D-092 — Fichier réécrit annoncé à l'interface, copies d'images liées à leur contenu, copie tournée (lot R10, 7e tour, 02/12/2026)
+
+- Événement `media-rewritten` (Rust → interface ; `library_check/changed.rs` : `Rewritten`, `note_rewritten`,
+  `announce_rewritten`) à chaque fichier réécrit : rotation écrite par MyBoard (`rotate_library`, annoncée par
+  `rotate_media`) ou fiche remise à jour (`refresh`, annoncée avec `media-refreshed`). Contenu : empreinte d'avant,
+  valeur d'orientation du contenu d'avant, quarts de tour si seule l'orientation a changé, moment du changement
+  (début de l'écriture, ou date de modification du fichier), « changé ailleurs », fiche à jour. Écouté par
+  `applyRewrites` (`turns.ts`).
+- VIEW-94, 94.1 : la fiche à jour est posée dans toutes les pages de résultats gardées (`swapInPages`,
+  `lib/mediaPages.ts`, `setQueriesData` sur `["media"]` et `["solo"]`) : par `write` après une rotation, par
+  `applyRewrites` pour un fichier changé ailleurs (sauf rotation en cours : `write` s'en charge). Les pages restent
+  aussi marquées « à relire ».
+- VIEW-94, 94.2 (cause reproduite le 02/12 : copie demandée pour la fiche pas encore revue pendant que le fichier avait
+  déjà un autre contenu, rangée sous l'ancienne empreinte) : chaque copie de `imageCache.ts` connaît son média, le
+  moment de sa demande et de son arrivée, et la valeur d'orientation des octets décodés (lue par le fil à part,
+  `orientation.ts`). `changes` garde, par média, la dernière empreinte et le moment du changement : copie demandée avant
+  ce moment ou pour une autre empreinte jetée à son arrivée ; aucune copie demandée pour une fiche dépassée (`warm`) ;
+  à l'événement, les copies de ce média sont oubliées, sauf celles demandées depuis pour la nouvelle empreinte.
+  Changé ailleurs : adresses neuves (`markTurned`), comme après une rotation (retour 60.8).
+- VIEW-94, 94.3 (réponse Q141 A) : « seule l'orientation a changé » vérifié côté Rust (`only_turned`,
+  `orientation::slot`, `Slot::hash_with`) : le nouveau fichier, avec la valeur d'orientation d'avant (1 à 3 quarts de
+  tour), redonne exactement l'empreinte d'avant ; rotation par MyBoard : connu d'avance (seule l'étiquette est écrite),
+  valeur d'avant déduite de celle du fichier tourné. Copie d'avant utilisable seulement si elle est finie avant le
+  changement et faite de ce contenu-là (même valeur d'orientation) ; tournée pixel pour pixel (`rotateBitmap`, sans
+  lissage) et rangée sous la nouvelle empreinte ; trop petite dans le nouveau sens : marquée `rough`, copie neuve
+  demandée, qui la remplace à son arrivée (`ImageStage` attend aussi dans ce cas). Visionneuse ouverte sur le média
+  pendant une rotation écrite : rien de changé (`prepareTurned`, D-089, D-091). Limite connue : la 1re rotation par
+  Photos de Windows refait tout le bloc EXIF (relevé du 02/12 : ordre des octets, miniature EXIF, JFIF ajoutés) : pas
+  reconnue ; les suivantes ne changent que la valeur d'orientation : reconnues.
+
 ## D-089 — Rotation écrite : scène gardée avec l'original affiché, zoom remis à l'ajusté à la rotation (lot R10, 28/11/2026)
 
 - VIEW-88 (réponse Q127 A) : une rotation écrite alors que l'original net est à l'écran ne remplace plus la scène de la

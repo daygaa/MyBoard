@@ -4,9 +4,10 @@
 import { useEffect } from "react";
 import { listen } from "@tauri-apps/api/event";
 
-import { EVENTS, api, type FailedFile, type ImportSnapshot, type PreviewKey, type ThumbUpdate } from "@/lib/api";
+import { EVENTS, api, type FailedFile, type ImportSnapshot, type PreviewKey, type Rewrite, type ThumbUpdate } from "@/lib/api";
 import { addDuplicates, type Duplicate } from "@/components/library/DuplicateNotice";
 import { markRefreshed } from "@/components/library/useTurnCover";
+import { applyRewrites } from "@/components/viewer/turns";
 import { checkApi, type CheckState } from "@/lib/libraryCheck";
 import { watchTagJobs } from "@/lib/tagJobs";
 import { refreshTags } from "@/lib/tagManager";
@@ -34,6 +35,9 @@ export function useBackendEvents() {
         usePreviews.getState().forget(event.payload);
         markRefreshed(event.payload);
       }),
+      // Fichiers réécrits (rotation écrite, ou modifiés hors de MyBoard) : copies d'images gardées, pages de la grille
+      // (VIEW-94).
+      listen<Rewrite[]>(EVENTS.mediaRewritten, (event) => applyRewrites(event.payload)),
       // Fichier modifié devenu identique à un autre média : fiche gardée, l'utilisateur est prévenu (Q138 A).
       listen<Duplicate[]>(EVENTS.mediaDuplicate, (event) => addDuplicates(event.payload)),
       // Médias supprimés pour de bon (DEL-02) : leurs états gardés par numéro sont oubliés.

@@ -69,6 +69,10 @@ export type ListQuery = {
   file?: string | null;
 };
 
+/** Fichier réécrit (VIEW-94) : empreinte d'avant, valeur d'orientation du contenu d'avant (JPEG, TIFF), quarts de tour
+ *  (sens horaire) si seule l'orientation a changé, moment du changement (ms), changé hors de MyBoard, fiche à jour. */
+export type Rewrite = { from: string; fromOrientation: number | null; quarters: number | null; at: number; external: boolean; item: MediaItem };
+
 export type ListPage = {
   items: MediaItem[];
   total: number;
@@ -588,6 +592,8 @@ export const EVENTS = {
   mediaMissing: "media-missing",
   /** Fiches remises à jour, fichier modifié hors de MyBoard (LIB-19) : numéros des médias. */
   mediaRefreshed: "media-refreshed",
+  /** Fichiers réécrits (rotation écrite par MyBoard, ou modifiés ailleurs), VIEW-94 : `Rewrite[]`. */
+  mediaRewritten: "media-rewritten",
   /** Fichiers modifiés hors de MyBoard devenus identiques à un autre média, fiche gardée (Q138 A) : `Duplicate[]`. */
   mediaDuplicate: "media-duplicate",
   /** « Voir dans la bibliothèque » depuis une visionneuse seule (VIEW-61, réponse Q71 C) : média à ouvrir. */

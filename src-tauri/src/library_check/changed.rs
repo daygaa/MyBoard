@@ -20,6 +20,8 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::AppState;
 use crate::import::versions;
+use crate::library::{MediaItem, media_rows};
+use crate::media::rotate::orientation;
 use crate::media::{dims, file_lock};
 use crate::thumbs::status;
 
@@ -39,8 +41,61 @@ pub fn differs(meta: &std::fs::Metadata, size: Option<i64>, modified: Option<i64
 /// Médias dont la fiche vient d'être remise à jour (nouvelle empreinte) : la grille relit sa page, l'interface oublie
 /// leurs grands aperçus (faits pour l'ancien contenu).
 pub fn announce(app: &AppHandle, ids: &[i64]) {
+    announce_rewritten(app);
     let _ = app.emit("media-refreshed", ids);
     let _ = app.emit("library-changed", ());
+}
+
+/// Fichier réécrit (rotation écrite par MyBoard, ou contenu changé hors de MyBoard), pour l'interface (VIEW-94) : ses
+/// copies d'images gardées en mémoire sont oubliées (94.2), ses pages de grille gardées reçoivent la fiche à jour (94.1)
+/// et, si seule l'orientation a changé, la copie d'avant sert aussitôt, tournée (94.3, réponse Q141 A).
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Rewritten {
+    /// Empreinte d'avant.
+    pub from: String,
+    /// Valeur de l'étiquette d'orientation du contenu d'avant (JPEG, TIFF), si connue.
+    pub from_orientation: Option<u16>,
+    /// Seule l'orientation a changé : quarts de tour (sens horaire) de l'image affichée.
+    pub quarters: Option<u8>,
+    /// Moment du changement (ms) : début de l'écriture, ou date de modification du fichier.
+    pub at: i64,
+    /// Changé hors de MyBoard (sinon : rotation écrite par MyBoard).
+    pub external: bool,
+    pub item: MediaItem,
+}
+
+/// Fiches réécrites pas encore annoncées à l'interface.
+static REWRITTEN: Mutex<Vec<Rewritten>> = Mutex::new(Vec::new());
+
+pub fn note_rewritten(r: Rewritten) {
+    REWRITTEN.lock().unwrap().push(r);
+}
+
+/// Fiches réécrites depuis la dernière annonce : envoyées à l'interface.
+pub fn announce_rewritten(app: &AppHandle) {
+    let list: Vec<Rewritten> = std::mem::take(&mut *REWRITTEN.lock().unwrap());
+    if !list.is_empty() {
+        let _ = app.emit("media-rewritten", list);
+    }
+}
+
+/// Seule l'étiquette d'orientation a changé (VIEW-94, 94.3) : le fichier, avec une valeur d'orientation d'avant possible
+/// (même image, tournée de 1 à 3 quarts de tour), redonne exactement l'empreinte d'avant. Renvoie ces quarts de tour
+/// et la valeur d'avant.
+fn only_turned(path: &Path, old_hash: &str) -> Option<(u8, u16)> {
+    // JPEG ou structure TIFF seulement (jamais une vidéo lue en entier pour rien).
+    let mut head = [0u8; 4];
+    std::io::Read::read_exact(&mut std::fs::File::open(path).ok()?, &mut head).ok()?;
+    if !(head.starts_with(&[0xFF, 0xD8]) || &head == b"II*\0" || &head == b"MM\0*") {
+        return None;
+    }
+    let data = std::fs::read(path).ok()?;
+    let slot = orientation::slot(&data)?;
+    (1..=3u8).find_map(|q| {
+        let before = orientation::turned(slot.value, 4 - q);
+        (slot.hash_with(&data, before)? == old_hash).then_some((q, before))
+    })
 }
 
 /// Fichier modifié hors de MyBoard devenu identique à celui d'un autre média (Q138 A) : de quoi prévenir l'utilisateur.
@@ -85,6 +140,7 @@ pub fn refresh(state: &AppState, id: i64) -> anyhow::Result<bool> {
     }
     let (now_size, now_modified) = (meta.len() as i64, modified_ms(&meta));
     let now_hash = versions::hash_file_parallel(path)?;
+    let turn = if now_hash == hash { None } else { only_turned(path, &hash) };
     let db = state.db.lock().unwrap();
     if now_hash == hash {
         db.execute("UPDATE media SET size = ?1, file_modified_at = ?2 WHERE id = ?3", params![now_size, now_modified, id])?;
@@ -112,7 +168,18 @@ pub fn refresh(state: &AppState, id: i64) -> anyhow::Result<bool> {
         }
         Err(e) => Err(e.into()),
         Ok(n) => {
+            let item = if n > 0 { media_rows(&db, &[u32::try_from(id)?])?.into_iter().next() } else { None };
             drop(db);
+            if let Some(item) = item {
+                note_rewritten(Rewritten {
+                    from: hash.clone(),
+                    from_orientation: turn.map(|t| t.1),
+                    quarters: turn.map(|t| t.0),
+                    at: now_modified.unwrap_or_else(crate::db::now_ms),
+                    external: true,
+                    item,
+                });
+            }
             if n > 0 {
                 if let Err(e) = state.previews.drop_hashes(&[hash, now_hash]) {
                     eprintln!("[fichier modifié] {} : grands aperçus : {e:#}", path.display());

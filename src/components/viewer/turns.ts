@@ -7,12 +7,13 @@
 
 import { create } from "zustand";
 
-import { api, markTurned, type MediaItem } from "@/lib/api";
+import { api, markTurned, type MediaItem, type Rewrite } from "@/lib/api";
+import { swapInPages } from "@/lib/mediaPages";
 import { queryClient } from "@/lib/queryClient";
 import { readyBits, usePreviews } from "@/stores/previews";
 import { useViewer } from "@/stores/viewer";
 import { runExternal } from "./externalOpen";
-import { prepareTurned } from "./imageCache";
+import { fileRewritten, prepareTurned } from "./imageCache";
 
 /** Attente après la dernière rotation avant d'écrire le fichier (réponse Q67 A). */
 const SETTLE_MS = 500;
@@ -162,12 +163,28 @@ function write(id: number, quarters: number, from: string | undefined) {
     });
     if (before && updated) viewer.show(viewer.index, updated, viewer.total);
     if (updated) {
+      // Fiche à jour posée tout de suite dans toutes les pages gardées (VIEW-94, 94.1), puis relue.
+      swapInPages(updated);
       void queryClient.invalidateQueries({ queryKey: ["media"] }).finally(() => {
         if (settle) setTimeout(() => settled(id, settle.to), SETTLE_FORGET_MS);
       });
       void queryClient.invalidateQueries({ queryKey: ["solo"] });
     }
   });
+}
+
+/** Fichiers réécrits (VIEW-94, événement du cœur Rust) : copies d'images gardées (94.2, 94.3). Changés hors de MyBoard :
+ *  adresses neuves (rien de lu avant le changement n'est resservi, comme après une rotation, retour 60.8) et fiche
+ *  posée dans les pages gardées de la grille (94.1) ; une rotation écrite par MyBoard le fait elle-même (`write`). */
+export function applyRewrites(list: Rewrite[]) {
+  for (const r of list) {
+    const v = useViewer.getState();
+    const shown = v.open && v.item?.id === r.item.id;
+    fileRewritten(r, shown, shown && !r.external);
+    if (!r.external || turnPending(r.item.id)) continue;
+    markTurned(r.item.id);
+    swapInPages(r.item);
+  }
 }
 
 /** Vidéo lue par `media://` dont le fichier vient d'être tourné : rechargée au même instant, en lecture ou en pause

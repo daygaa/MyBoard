@@ -43,7 +43,7 @@ import { hideCopy, showCopy } from "./copyCanvas";
 import { fitToCopy } from "./copyFit";
 import { fixSize } from "./fixSize";
 import { carriedHash } from "./carry";
-import { canCopy, pauseCopies, readyBitmap, turnedSize, whenReady } from "./imageCache";
+import { canCopy, isRough, pauseCopies, readyBitmap, turnedSize, whenReady } from "./imageCache";
 import { imageMenu } from "./mediaMenus";
 import { stageThumb } from "./navigation";
 import { clearReplacesTurned, keptTurns, mod4, replacesTurned, turnPending, useTurnsAhead, writingTurns } from "./turns";
@@ -142,9 +142,10 @@ export function ImageStage({ item: current, onClose, opening = false }: { item: 
       hideCopy(host);
     };
   }, [bitmap, covered, natural]);
+  // Copie tournée qui manque de pixels (VIEW-94, 94.3) : la copie neuve la remplace dès son arrivée.
   useEffect(() => {
-    if (bitmap || !copyPossible || covered) return;
-    return whenReady(item.hash, (b) => (b ? setBitmap(b) : setWantOriginal(true)));
+    if ((bitmap && !isRough(item.hash)) || !copyPossible || covered) return;
+    return whenReady(item.hash, (b) => (b ? setBitmap(b) : !bitmap && setWantOriginal(true)));
   }, [bitmap, copyPossible, covered, item.hash]);
   // Rotation pas encore écrite, ou en cours d'écriture : l'original n'est pas demandé (VIEW-83 : l'adresse d'avant
   // servait déjà le fichier tourné, décodé dans le mauvais sens et repris pour la copie tournée) ; la scène du fichier

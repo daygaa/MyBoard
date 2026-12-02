@@ -234,6 +234,54 @@ fn scan_jpeg(data: &[u8]) -> anyhow::Result<(Option<ExifBlock>, usize)> {
     }
 }
 
+/// Étiquette d'orientation d'un fichier (VIEW-94, 94.3) : sa valeur (1 si absente) et la place de ses 2 octets.
+pub struct Slot {
+    pub value: u16,
+    at: Option<(usize, Order)>,
+}
+
+impl Slot {
+    /// Empreinte du fichier `data` si son étiquette valait `value` (même calcul que l'empreinte de la fiche) ; `None` si
+    /// l'étiquette est absente.
+    pub fn hash_with(&self, data: &[u8], value: u16) -> Option<String> {
+        let (at, order) = self.at?;
+        let mut hasher = blake3::Hasher::new();
+        hasher.update_rayon(data.get(..at)?);
+        hasher.update(&order.put16(value));
+        hasher.update_rayon(data.get(at + 2..)?);
+        Some(hasher.finalize().to_hex().to_string())
+    }
+}
+
+/// Étiquette du premier répertoire d'une structure TIFF (`blob`, depuis son début) ; rangée autrement que d'habitude :
+/// `None`.
+fn slot_in(blob: &[u8]) -> Option<Slot> {
+    let ifd = ifd0(
+        &mut |at, len| {
+            let from = usize::try_from(at)?;
+            Ok(blob.get(from..from + len).context("structure TIFF abîmée")?.to_vec())
+        },
+        blob.len() as u64,
+    )
+    .ok()?;
+    let o = ifd.order;
+    let Some(i) = ifd.entries.iter().position(|e| o.u16(e, 0) == Some(ORIENTATION)) else { return Some(Slot { value: 1, at: None }) };
+    let e = &ifd.entries[i];
+    (o.u16(e, 2) == Some(SHORT) && o.u32(e, 4) == Some(1))
+        .then(|| Slot { value: o.u16(e, 8).unwrap_or(1), at: Some((ifd.start as usize + 2 + i * 12 + 8, o)) })
+}
+
+/// Étiquette d'orientation d'un fichier entier : JPEG (bloc EXIF ; sans bloc : valeur 1), TIFF, DNG, RAW à structure
+/// TIFF (reconnus à leurs premiers octets) ; autre format ou en-tête illisible : `None`.
+pub fn slot(data: &[u8]) -> Option<Slot> {
+    if data.starts_with(&[0xFF, 0xD8]) {
+        let Some((_, tiff, end)) = scan_jpeg(data).ok()?.0 else { return Some(Slot { value: 1, at: None }) };
+        let s = slot_in(data.get(tiff..end)?)?;
+        return Some(Slot { value: s.value, at: s.at.map(|(at, o)| (tiff + at, o)) });
+    }
+    slot_in(data)
+}
+
 /// Bloc APP1 « Exif » autour d'une structure TIFF.
 fn app1(tiff: &[u8]) -> anyhow::Result<Vec<u8>> {
     let len = u16::try_from(2 + EXIF.len() + tiff.len()).context("bloc EXIF trop grand")?;

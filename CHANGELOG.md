@@ -3,6 +3,19 @@
 Format : une entrée par tâche livrée, la plus récente en haut. Les IDs renvoient à `docs/SPEC.md`.
 La colonne « Backup » renvoie au dossier `Backups/vX` correspondant.
 
+## Lot R10, 7e tour : vignette sans retour en arrière, image jamais ouverte dans une rotation d'avant, image tournée aussitôt prête (02/12/2026) — Backup v170
+
+SPEC : VIEW-94 `[~]` (94.1, 94.2, 94.3).
+
+- Après une rotation, la vignette ne repasse plus par l'ancienne rotation au premier passage à une autre densité de la
+  grille : la fiche à jour est posée tout de suite dans toutes les pages gardées.
+- Une image ne s'ouvre plus ~1 s dans une rotation d'avant : les copies d'images gardées en mémoire faites d'un autre
+  contenu (fichier réécrit par MyBoard ou par Photos) sont oubliées, et aucune copie n'est faite d'après une fiche
+  pas encore revue.
+- Quand seule l'orientation d'une image change (rotation dans MyBoard visionneuse fermée, ou dans Photos à partir de
+  sa 2e rotation), la copie gardée s'affiche aussitôt, simplement tournée ; une photo en hauteur devenue en largeur est
+  un peu floue ~0,25 s, le temps d'une copie neuve.
+
 ## Lot R10, 6e tour : fichier modifié vu en le quittant, images sans trou ni retour en arrière, image tournée prête à sa réouverture (30/11/2026) — Backup v169
 
 SPEC : LIB-19 `[~]`, VIEW-92 `[~]`, VIEW-93 `[~]`, VIEW-94 `[~]`.
