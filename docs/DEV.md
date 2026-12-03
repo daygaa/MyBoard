@@ -77,9 +77,11 @@ Depuis le Workspace (Rust : `cargo` est dans `%USERPROFILE%\.cargo\bin`) :
 - `.\scripts\build-installer.ps1` (PowerShell) — installateur (IMP-77) : `MyBoard_<version>_x64-setup.exe` dans
   `src-tauri\target\verif\release\bundle\nsis` (≈ 10 min ; `-Archive <zip>` comme ci-dessus). Installe pour le compte
   Windows seulement dans `%LOCALAPPDATA%\Programs\MyBoard` (modèle de Tauri recopié : `src-tauri\windows\installer.nsi`,
-  une ligne changée) ; contient le ffmpeg sur mesure, copié seulement si `myboard.exe --verifier-ffmpeg` répond que le
-  ffmpeg du PC ne suffit pas (`src-tauri\windows\hooks.nsh`) ; licences : `src-tauri\licences`. Essai sans fenêtre :
-  `<setup>.exe /S` (installation silencieuse), désinstallation : `<dossier>\uninstall.exe /S`.
+  changements marqués « MyBoard », liste dans D-094) ; contient le ffmpeg sur mesure, copié seulement si
+  `myboard.exe --verifier-ffmpeg` répond que le ffmpeg du PC ne suffit pas (`src-tauri\windows\hooks.nsh`, avec les
+  textes de MyBoard en anglais et en français) ; licences : `src-tauri\licences`. Essai sans fenêtre :
+  `<setup>.exe /S` (installation silencieuse ; `/R` : lance MyBoard à la fin), désinstallation :
+  `<dossier>\uninstall.exe /S` (sans fenêtre, les cases de suppression ne s'appliquent jamais).
 - Bibliothèque de test (DEV-02, avec tags DEV-04), dans `src-tauri` :
   `cargo run --release --example gen_test_library -- "<dossier vide>" 100000` ;
   ajouter les tags à une bibliothèque générée qui n'en a pas : `… -- "<dossier>" --tags-seulement`.

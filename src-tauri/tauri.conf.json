@@ -50,7 +50,7 @@
         "template": "windows/installer.nsi",
         "installerHooks": "windows/hooks.nsh",
         "installMode": "currentUser",
-        "languages": ["French"],
+        "languages": ["English", "French"],
         "displayLanguageSelector": false
       }
     }

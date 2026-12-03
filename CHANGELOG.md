@@ -3,6 +3,20 @@
 Format : une entrée par tâche livrée, la plus récente en haut. Les IDs renvoient à `docs/SPEC.md`.
 La colonne « Backup » renvoie au dossier `Backups/vX` correspondant.
 
+## Retouches de l'installateur (R1 du lot IMP-77), croix « Terminer » (03/12/2026) — Backup v173
+
+SPEC : IMP-77 `[~]`, IMP-97 `[~]`, IMP-98 `[~]`, IMP-99 `[~]`, SEL-13 `[~]` ; D-094 complétée.
+
+- Installateur en anglais et en français : français si Windows est en français, anglais sinon, sans fenêtre de choix.
+- Désinstallation : deux cases cochées par défaut, « Supprimer le cache de l'interface » et « Supprimer les données
+  de la bibliothèque » (dossier `%LOCALAPPDATA%\MyBoard` : bases, miniatures, caches ; jamais les fichiers rangés
+  ailleurs). Pendant une mise à jour lancée par l'installateur, la 2e case n'est pas affichée : la bibliothèque est
+  gardée.
+- Désinstaller en relançant l'installateur efface maintenant aussi `uninstall.exe` et le dossier de MyBoard.
+- MyBoard lancé à la fin de l'installation n'hérite plus des réglages d'essai des lanceurs (pop-in « ffmpeg
+  introuvable » ouverte à tort).
+- Sélection multiple : la croix de « Terminer » a maintenant la hauteur des cases de « Tout » et « Aucun ».
+
 ## IMP-77, IMP-83, IMP-96 : installateur avec le ffmpeg sur mesure, pop-in « ffmpeg introuvable » (03/12/2026) — Backup v172
 
 SPEC : IMP-77 `[~]`, IMP-83 `[~]`, IMP-96 `[~]`, IMP-81 `[~]` ; D-094.

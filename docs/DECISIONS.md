@@ -2237,7 +2237,15 @@ outils de test vivaient dans un dossier temporaire qui change à chaque session,
 - Installateur NSIS de Tauri (`scripts/build-installer.ps1`, réponses Q151 B, Q152 B, Q153 A) : pour le compte
   Windows seulement, dans `%LOCALAPPDATA%\Programs\MyBoard`, à part des données (`%LOCALAPPDATA%\MyBoard`). Le modèle
   de Tauri choisit ce dossier dans `.onInit`, hors des crochets : copie du modèle (`src-tauri/windows/installer.nsi`,
-  tauri-cli 2.12.2) avec cette seule ligne changée, à recopier si Tauri change de version.
+  tauri-cli 2.12.2) avec cette seule ligne changée, à recopier si Tauri change de version. Retouches R1 (03/12),
+  toutes marquées « MyBoard » dans le modèle (à reporter aussi) : langue choisie par MyBoard (`MYBOARD_LANGUE` de
+  `hooks.nsh`, IMP-99 : français si la langue principale de Windows est le français, anglais sinon ; aussi dans le
+  désinstallateur, à la place de `MUI_UNGETLANGUAGE`, qui ouvrirait une fenêtre de choix faute de langue enregistrée) ;
+  deux cases de désinstallation (IMP-97, Q158 B, Q159 C : la 2e efface `%LOCALAPPDATA%\MyBoard`, jamais un dossier
+  choisi par `MYBOARD_DATA_DIR` ; l'installateur passe `/GARDER` au désinstallateur pour une mise à jour ou un retour
+  en arrière : 2e case cachée) ; `uninstall.exe` et le dossier effacés après le désinstallateur lancé sur place par
+  l'installateur (IMP-98). Les variables d'essai `MYBOARD_FFMPEG` et `MYBOARD_SANS_FFMPEG` sont retirées de
+  l'installateur après la recherche de ffmpeg (IMP-77, 77.1) : le MyBoard lancé à la fin en hériterait.
 - ffmpeg sur mesure (IMP-81) DANS l'installateur, jamais téléchargé par lui (un .exe qui télécharge depuis un dépôt
   inconnu paraîtrait suspect) ; copié seulement si le PC n'a pas de ffmpeg complet. La décision est prise par
   `myboard.exe --verifier-ffmpeg` (code de sortie 0 : le ffmpeg du PC suffit), lancé par le crochet

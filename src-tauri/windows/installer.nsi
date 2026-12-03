@@ -360,6 +360,9 @@ Function PageLeaveReinstall
       ReadRegStr $R1 SHCTX "${UNINSTKEY}" "UninstallString"
       ${IfThen} $UpdateMode = 1 ${|} StrCpy $R1 "$R1 /UPDATE" ${|} ; append /UPDATE
       ${IfThen} $PassiveMode = 1 ${|} StrCpy $R1 "$R1 /P" ${|} ; append /P
+      ; MyBoard (IMP-97, Q159 C) : « Désinstaller avant d'installer » une autre version (mise à jour, retour en
+      ; arrière) : la case « Supprimer les données de la bibliothèque » du désinstallateur n'est pas affichée (/GARDER).
+      ${IfThen} $R0 <> 0 ${|} StrCpy $R1 "$R1 /GARDER" ${|}
       StrCpy $R1 "$R1 _?=$4" ; append uninstall directory
       ExecWait '$R1' $0
     ${EndIf}
@@ -384,6 +387,14 @@ Function PageLeaveReinstall
       ; Other errors? show generic error message and return to select un/reinstall page
       MessageBox MB_ICONEXCLAMATION "$(unableToUninstall)"
       Abort
+    ${EndIf}
+
+    ; MyBoard (IMP-98) : lancé « sur place » (_?=), l'ancien désinstallateur ne peut pas effacer son propre fichier :
+    ; l'installateur efface ensuite uninstall.exe, puis le dossier de MyBoard s'il est vide.
+    ${If} $WixMode <> 1
+    ${AndIf} $4 != ""
+      Delete "$4\uninstall.exe"
+      RMDir "$4"
     ${EndIf}
   reinst_done:
 FunctionEnd
@@ -428,6 +439,8 @@ FunctionEnd
 ; 1. Confirm uninstall page
 Var DeleteAppDataCheckbox
 Var DeleteAppDataCheckboxState
+Var MyBoardLibraryCheckbox ; MyBoard (IMP-97)
+Var MyBoardLibraryCheckboxState
 !define /ifndef WS_EX_LAYOUTRTL         0x00400000
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW un.ConfirmShow
 Function un.ConfirmShow ; Add add a `Delete app data` check box
@@ -454,14 +467,36 @@ Function un.ConfirmShow ; Add add a `Delete app data` check box
   IntOp $5 $5 / 96
   IntOp $6 $6 / 96
   IntOp $7 $7 / 96
-  System::Call 'user32::CreateWindowEx(i r3, w "${__NSD_CheckBox_CLASS}", w "$(deleteAppData)", i ${__NSD_CheckBox_STYLE}, i r4, i r5, i r6, i r7, p r1, i0, i0, i0) i .s'
+  ; MyBoard (IMP-97, réponse Q158 B) : la case de Tauri (dossier du moteur web, %LOCALAPPDATA%\${BUNDLEID}) s'appelle
+  ; « Supprimer le cache de l'interface » ; une 2e case, juste en dessous, « Supprimer les données de la
+  ; bibliothèque » (%LOCALAPPDATA%\MyBoard) ; toutes deux cochées par défaut. Avec l'option /GARDER (mise à jour ou
+  ; retour en arrière lancés par l'installateur), la 2e case n'est pas affichée : la bibliothèque est gardée (Q159 C).
+  System::Call 'user32::CreateWindowEx(i r3, w "${__NSD_CheckBox_CLASS}", w "$(myboardSupprimerCache)", i ${__NSD_CheckBox_STYLE}, i r4, i r5, i r6, i r7, p r1, i0, i0, i0) i .s'
   Pop $DeleteAppDataCheckbox
+  StrCpy $MyBoardLibraryCheckbox 0
+  ClearErrors
+  ${GetOptions} $CMDLINE "/GARDER" $0
+  ${If} ${Errors}
+    IntOp $5 125 * $2
+    IntOp $5 $5 / 96
+    System::Call 'user32::CreateWindowEx(i r3, w "${__NSD_CheckBox_CLASS}", w "$(myboardSupprimerBibliotheque)", i ${__NSD_CheckBox_STYLE}, i r4, i r5, i r6, i r7, p r1, i0, i0, i0) i .s'
+    Pop $MyBoardLibraryCheckbox
+  ${EndIf}
   SendMessage $HWNDPARENT ${WM_GETFONT} 0 0 $1
   SendMessage $DeleteAppDataCheckbox ${WM_SETFONT} $1 1
+  SendMessage $DeleteAppDataCheckbox ${BM_SETCHECK} ${BST_CHECKED} 0
+  ${If} $MyBoardLibraryCheckbox <> 0
+    SendMessage $MyBoardLibraryCheckbox ${WM_SETFONT} $1 1
+    SendMessage $MyBoardLibraryCheckbox ${BM_SETCHECK} ${BST_CHECKED} 0
+  ${EndIf}
 FunctionEnd
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE un.ConfirmLeave
 Function un.ConfirmLeave
   SendMessage $DeleteAppDataCheckbox ${BM_GETCHECK} 0 0 $DeleteAppDataCheckboxState
+  StrCpy $MyBoardLibraryCheckboxState 0
+  ${If} $MyBoardLibraryCheckbox <> 0
+    SendMessage $MyBoardLibraryCheckbox ${BM_GETCHECK} 0 0 $MyBoardLibraryCheckboxState
+  ${EndIf}
 FunctionEnd
 !define MUI_PAGE_CUSTOMFUNCTION_PRE un.SkipIfPassive
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -477,6 +512,7 @@ FunctionEnd
 {{#each language_files}}
   !include "{{this}}"
 {{/each}}
+!insertmacro MYBOARD_TEXTES ; MyBoard (IMP-99) : ses textes, en anglais et en français (hooks.nsh)
 
 Function .onInit
   ${GetOptions} $CMDLINE "/P" $PassiveMode
@@ -497,6 +533,7 @@ Function .onInit
   !if "${DISPLAYLANGUAGESELECTOR}" == "true"
     !insertmacro MUI_LANGDLL_DISPLAY
   !endif
+  !insertmacro MYBOARD_LANGUE ; MyBoard (IMP-99) : français si Windows est en français, anglais sinon
 
   !insertmacro SetContext
 
@@ -770,7 +807,9 @@ Function un.onInit
     !insertmacro MULTIUSER_UNINIT
   !endif
 
-  !insertmacro MUI_UNGETLANGUAGE
+  ; MyBoard (IMP-99) : même règle que l'installateur, au lieu de MUI_UNGETLANGUAGE (qui, sans langue enregistrée,
+  ; ouvrirait une fenêtre de choix de la langue).
+  !insertmacro MYBOARD_LANGUE
 
   ${GetOptions} $CMDLINE "/P" $PassiveMode
   ${IfNot} ${Errors}
@@ -891,6 +930,16 @@ Section Uninstall
     SetShellVarContext current
     RmDir /r "$APPDATA\${BUNDLEID}"
     RmDir /r "$LOCALAPPDATA\${BUNDLEID}"
+  ${EndIf}
+
+  ; MyBoard (IMP-97) : case « Supprimer les données de la bibliothèque » : dossier de données par défaut de MyBoard
+  ; (bases, miniatures, caches ; jamais les fichiers de l'utilisateur, rangés ailleurs, ni un dossier choisi par
+  ; MYBOARD_DATA_DIR) ; jamais pendant une mise à jour.
+  ${If} $MyBoardLibraryCheckboxState = 1
+  ${AndIf} $UpdateMode <> 1
+    SetShellVarContext current
+    StrCmp $LOCALAPPDATA "" +2
+      RmDir /r "$LOCALAPPDATA\MyBoard"
   ${EndIf}
 
   !ifmacrodef NSIS_HOOK_POSTUNINSTALL

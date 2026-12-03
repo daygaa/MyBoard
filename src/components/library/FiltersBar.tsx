@@ -1,7 +1,7 @@
 // Barre au-dessus de la grille (apparence v8) : types, tri, disposition, sélection multiple, compteur.
 // Filtres et tri sont totalement indépendants des tags (FILT-02, FILT-03).
 
-import { ArrowDownWideNarrow, EllipsisVertical, Square, SquareCheck, SquareCheckBig, X } from "lucide-react";
+import { ArrowDownWideNarrow, createLucideIcon, EllipsisVertical, Square, SquareCheck, SquareCheckBig } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -19,6 +19,14 @@ import { loadSelection, toolsMenu } from "./selectionMenu";
 const SEGMENT = "rounded-md px-2.5 py-1 text-xs font-medium transition";
 const SEGMENT_ON = "bg-[#d9a94e]/15 text-[#d9a94e]";
 const SEGMENT_OFF = "text-muted-foreground hover:text-foreground";
+
+/** Croix de « Terminer » (SEL-13) : celle de lucide (`X`, branches de 6 à 18) agrandie d'une unité à chaque bout
+ *  (4 à 20) ; à 14 px, ≈ 1 px de plus de chaque côté : elle a la hauteur des cases de « Tout » et « Aucun » (12 px
+ *  avec le dégradé) au lieu de 10, et son bas ne s'arrête plus au-dessus de la ligne du texte. */
+const WideX = createLucideIcon("wide-x", [
+  ["path", { d: "M20 4 4 20", key: "a" }],
+  ["path", { d: "m4 4 16 16", key: "b" }],
+]);
 
 /** Types à sélection multiple (FILT-01) : « Tout » = aucun type coché. */
 function KindFilter() {
@@ -113,7 +121,7 @@ function SelectionControls() {
         Aucun
       </button>
       <button type="button" onClick={stopSelection} title="Quitter la sélection multiple (Échap)" className={item}>
-        <X className="h-3.5 w-3.5" />
+        <WideX className="h-3.5 w-3.5" />
         Terminer
       </button>
       <button
