@@ -51,6 +51,8 @@ color_quant = "1.1"
 imagesize = "0.15"
 # Recherche de ffmpeg dans le PATH (gère les extensions .exe de Windows).
 which = "8"
+# Empreinte SHA-256 de l'archive du ffmpeg de MyBoard avant de l'installer (pop-in d'IMP-96) ; déjà compilé pour Tauri.
+sha2 = "0.10"
 # « Ouvrir avec l'application par défaut » (VIEW-24) : appel Windows natif (ShellExecute),
 # sans passer par une ligne de commande.
 opener = "0.9"

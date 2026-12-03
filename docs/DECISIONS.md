@@ -2232,6 +2232,32 @@ outils de test vivaient dans un dossier temporaire qui change à chaque session,
 - Adresse directe des fichiers (`directUrl`, D-053) suivie de `?v=<empreinte>` : un fichier tourné garde son chemin,
   la fenêtre ne doit pas reprendre l'ancien.
 
+## D-094 — Installateur avec le ffmpeg sur mesure, ffmpeg installé par MyBoard, relance (IMP-77, IMP-83, IMP-96, 03/12/2026)
+
+- Installateur NSIS de Tauri (`scripts/build-installer.ps1`, réponses Q151 B, Q152 B, Q153 A) : pour le compte
+  Windows seulement, dans `%LOCALAPPDATA%\Programs\MyBoard`, à part des données (`%LOCALAPPDATA%\MyBoard`). Le modèle
+  de Tauri choisit ce dossier dans `.onInit`, hors des crochets : copie du modèle (`src-tauri/windows/installer.nsi`,
+  tauri-cli 2.12.2) avec cette seule ligne changée, à recopier si Tauri change de version.
+- ffmpeg sur mesure (IMP-81) DANS l'installateur, jamais téléchargé par lui (un .exe qui télécharge depuis un dépôt
+  inconnu paraîtrait suspect) ; copié seulement si le PC n'a pas de ffmpeg complet. La décision est prise par
+  `myboard.exe --verifier-ffmpeg` (code de sortie 0 : le ffmpeg du PC suffit), lancé par le crochet
+  `NSIS_HOOK_POSTINSTALL` (`src-tauri/windows/hooks.nsh`) : une seule règle (IMP-83) pour l'application et
+  l'installateur. La désinstallation retire le dossier `ffmpeg`, jamais les données. Licences : `src-tauri/licences`
+  (LGPL-2.1 et mention de `rawler`, IMP-89 Q51 A ; GPL de ffmpeg dans son dossier).
+- Recherche du ffmpeg du PC (Q157 A) : TOUS les ffmpeg du PATH dans l'ordre (`which::which_all`), puis les dossiers
+  d'installation courants ; le premier complet gagne.
+- Version épinglée en UN endroit : `src-tauri/ffmpeg-myboard/epingle.json` (publication `myboard-AAAA-MM-JJ` du dépôt
+  public `daygaa/FFmpeg-Builds`, empreinte SHA-256, taille) et le modèle `SOURCE.txt` ; lus par
+  `scripts/fetch-ffmpeg.ps1` (installateur, copie de développement) et compilés dans myboard.exe (`include_str!`) pour
+  la pop-in d'IMP-96.
+- Pop-in d'IMP-96 (Q154 A, Q156 A) : seule connexion à internet de MyBoard (GEN-01), après un clic. Outils de Windows
+  appelés par leur chemin complet (`System32\curl.exe` en HTTPS seulement, `System32\tar.exe`) plutôt qu'un client
+  HTTP et une bibliothèque zip de plus ; empreinte vérifiée par `sha2` (déjà compilé pour Tauri). Rangement dans le
+  dossier `ffmpeg` à côté de myboard.exe (écrivable : installation pour le compte seulement).
+- Relance (`relaunch.rs`) : ffmpeg n'étant cherché qu'une fois par lancement, MyBoard se relance. Le nouveau est lancé
+  avec `--relance <numéro de l'ancien>` et attend la fin de l'ancien (15 s au plus) AVANT de prendre le verrou de la
+  bibliothèque (GEN-34) : sinon il confierait son lancement à l'ancien, qui se ferme, et il ne resterait aucun MyBoard.
+
 ## D-093 — Zoom de la visionneuse : `will-change` sur l'original, pas sur le cadre zoomé (lot R11, 02/12/2026)
 
 - VIEW-89 : avec `will-change: transform` sur le cadre zoomé (copie, miniatures et original dedans), le moteur de la

@@ -3,6 +3,19 @@
 Format : une entrée par tâche livrée, la plus récente en haut. Les IDs renvoient à `docs/SPEC.md`.
 La colonne « Backup » renvoie au dossier `Backups/vX` correspondant.
 
+## IMP-77, IMP-83, IMP-96 : installateur avec le ffmpeg sur mesure, pop-in « ffmpeg introuvable » (03/12/2026) — Backup v172
+
+SPEC : IMP-77 `[~]`, IMP-83 `[~]`, IMP-96 `[~]`, IMP-81 `[~]` ; D-094.
+
+- Installateur de MyBoard (`scripts/build-installer.ps1`) : pour le compte Windows seulement, dans
+  `%LOCALAPPDATA%\Programs\MyBoard`, sans demande d'administrateur. Il contient le ffmpeg sur mesure (IMP-81), copié
+  seulement si le PC n'a pas déjà un ffmpeg complet ; la désinstallation retire tout, sauf les données.
+- MyBoard essaie maintenant tous les ffmpeg du PATH (avant : le premier seulement).
+- Pop-in « ffmpeg introuvable » à l'ouverture quand aucun ffmpeg complet n'est trouvé : « Installer » télécharge le
+  ffmpeg de MyBoard (seule connexion à internet de MyBoard, après ce clic), le vérifie, l'installe, puis MyBoard se
+  relance tout seul.
+- La copie de ffmpeg utilisée en développement est maintenant le ffmpeg sur mesure 9.1 (75 Mo au lieu de 200).
+
 ## Lot R11 : zoom sans image en morceaux, pixels nets à 800 % (03/12/2026) — Backup v171
 
 SPEC : VIEW-89 `[~]`, VIEW-82 `[~]` ; D-093.

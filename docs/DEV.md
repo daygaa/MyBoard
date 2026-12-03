@@ -67,10 +67,19 @@ Depuis le Workspace (Rust : `cargo` est dans `%USERPROFILE%\.cargo\bin`) :
   `CARGO_TARGET_DIR="$(pwd -W)/src-tauri/target/verif" npm run tauri build -- --no-bundle > <journal> 2>&1`
   (≈ 8 min ; résultat dans `src-tauri\target\verif\release\myboard.exe`).
 - `npx tsc --noEmit -p .` — vérification des types TypeScript ; dans `src-tauri` : `cargo check`, `cargo clippy`.
-- `.\scripts\fetch-ffmpeg.ps1` (PowerShell) — ffmpeg fourni (IMP-49, D-070) : télécharge la version épinglée,
-  vérifie son empreinte SHA-256 et la range dans `src-tauri\target\release\ffmpeg` (à côté de myboard.exe ;
-  `-Destination <dossier>` pour un autre exe, `-Archive <zip>` pour une archive déjà téléchargée). Jamais dans Git.
-  Ordre de recherche de MyBoard : `MYBOARD_FFMPEG`, ffmpeg du PC s'il est complet, copie fournie, ffmpeg du PC incomplet.
+- `.\scripts\fetch-ffmpeg.ps1` (PowerShell) — ffmpeg de MyBoard (IMP-49, D-070 ; version sur mesure d'IMP-81 depuis
+  IMP-77) : télécharge la version épinglée dans `src-tauri\ffmpeg-myboard\epingle.json` (publication du dépôt
+  `daygaa/FFmpeg-Builds`), vérifie son empreinte SHA-256 et la range dans `src-tauri\target\release\ffmpeg` (à côté de
+  myboard.exe ; `-Destination <dossier>` pour un autre exe, `-Archive <zip>` pour une archive déjà téléchargée).
+  Jamais dans Git. Ordre de recherche de MyBoard : `MYBOARD_FFMPEG`, ffmpeg du PC s'il est complet, copie fournie,
+  ffmpeg du PC incomplet. `epingle.json` et le modèle `SOURCE.txt` servent aussi à l'installateur et à la pop-in
+  d'IMP-96 (un seul endroit à changer pour une nouvelle version).
+- `.\scripts\build-installer.ps1` (PowerShell) — installateur (IMP-77) : `MyBoard_<version>_x64-setup.exe` dans
+  `src-tauri\target\verif\release\bundle\nsis` (≈ 10 min ; `-Archive <zip>` comme ci-dessus). Installe pour le compte
+  Windows seulement dans `%LOCALAPPDATA%\Programs\MyBoard` (modèle de Tauri recopié : `src-tauri\windows\installer.nsi`,
+  une ligne changée) ; contient le ffmpeg sur mesure, copié seulement si `myboard.exe --verifier-ffmpeg` répond que le
+  ffmpeg du PC ne suffit pas (`src-tauri\windows\hooks.nsh`) ; licences : `src-tauri\licences`. Essai sans fenêtre :
+  `<setup>.exe /S` (installation silencieuse), désinstallation : `<dossier>\uninstall.exe /S`.
 - Bibliothèque de test (DEV-02, avec tags DEV-04), dans `src-tauri` :
   `cargo run --release --example gen_test_library -- "<dossier vide>" 100000` ;
   ajouter les tags à une bibliothèque générée qui n'en a pas : `… -- "<dossier>" --tags-seulement`.
@@ -96,7 +105,8 @@ Depuis le Workspace (Rust : `cargo` est dans `%USERPROFILE%\.cargo\bin`) :
   (visionneuse seule, VIEW-61), le ramène au premier plan et s'arrête aussitôt ; un autre dossier = un autre MyBoard.
 - `MYBOARD_FFMPEG` — chemin de ffmpeg (dossier ou `.exe`) pour les essais : pris avant tout autre (IMP-49).
 - `MYBOARD_SANS_FFMPEG` (tests uniquement, IMP-49) — `1` : MyBoard fait comme si ffmpeg était absent ; `pc` : le
-  ffmpeg du PC est ignoré (seule la copie fournie sert). À retirer avec l'installateur (IMP-77).
+  ffmpeg du PC est ignoré (seule la copie fournie sert). Vaut aussi pour `--verifier-ffmpeg` (installateur). Gardé
+  jusqu'à la validation d'IMP-96 (réponse Q155 A), puis à retirer.
 - `WEBVIEW2_USER_DATA_FOLDER` / `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` — profil WebView2
   séparé et port de débogage (pilotage et captures pendant les tests). Cette variable REMPLACE les réglages du moteur
   de `tauri.conf.json` : toujours les redonner.
@@ -116,7 +126,8 @@ privé `docs/suivi/donnees-test.md` (hors dépôt).
 ## Structure
 
 `src-tauri/src` (Rust : `db/`, `import/`, `thumbs/`, `media/` (visionneuse, protocole `media://`), `library.rs`,
-`library_check/`, `search.rs`, `tags.rs`, `tag_jobs.rs`, `ffmpeg.rs`, `display.rs` (densité réelle de l'écran),
+`library_check/`, `search.rs`, `tags.rs`, `tag_jobs.rs`, `ffmpeg.rs`, `ffmpeg_install.rs` (pop-in d'IMP-96 :
+téléchargement du ffmpeg sur mesure), `relaunch.rs` (relance de MyBoard), `display.rs` (densité réelle de l'écran),
 `fullscreen.rs` (plein écran sans barre de titre Windows), `window_border.rs` (double-clic sur le bord haut de la
 fenêtre), `webview_settings.rs` (menu et raccourcis du navigateur coupés), `clipboard_text.rs` (texte du
 presse-papiers), `system_menu.rs` (menu de la fenêtre, Alt + Espace), `test_screen.rs`, `solo/` (visionneuse seule

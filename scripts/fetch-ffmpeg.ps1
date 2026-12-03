@@ -1,7 +1,9 @@
-﻿# ffmpeg fourni avec MyBoard (IMP-49, D-070) : télécharge la version épinglée ci-dessous, vérifie son empreinte
-# SHA-256, puis range ffmpeg.exe, ffprobe.exe, leurs bibliothèques (DLL), la licence et le lien vers le code source
-# dans un dossier « ffmpeg » à côté de myboard.exe. ffmpeg n'est jamais dans Git (dépôt public ; GitHub refuse les
-# fichiers de plus de 100 Mo). MyBoard prend d'abord le ffmpeg du PC s'il est complet, sinon cette copie.
+﻿# ffmpeg de MyBoard (IMP-49, D-070 ; version sur mesure depuis IMP-77, réponse Q152 B) : télécharge la version
+# épinglée dans src-tauri\ffmpeg-myboard\epingle.json (publication du dépôt daygaa/FFmpeg-Builds, IMP-81), vérifie son
+# empreinte SHA-256, puis range ffmpeg.exe, ffprobe.exe, leurs bibliothèques (DLL), la licence et le lien vers le code
+# source (SOURCE.txt, modèle dans src-tauri\ffmpeg-myboard) dans un dossier « ffmpeg » à côté de myboard.exe. ffmpeg
+# n'est jamais dans Git (dépôt public). MyBoard prend d'abord le ffmpeg du PC s'il est complet, sinon cette copie.
+# La même version épinglée sert à l'installateur (scripts\build-installer.ps1) et à la pop-in d'IMP-96.
 #
 # Exemples (depuis le Workspace) :
 #   .\scripts\fetch-ffmpeg.ps1
@@ -9,8 +11,7 @@
 #   .\scripts\fetch-ffmpeg.ps1 -Destination "src-tauri\target\verif\release\ffmpeg"
 #   .\scripts\fetch-ffmpeg.ps1 -Archive "C:\...\archive-deja-telechargee.zip"
 # L'archive téléchargée est gardée dans src-tauri\target\ffmpeg-archive (pas retéléchargée ensuite).
-# Si BtbN retire un jour cette version datée : choisir une version récente sur la page des versions, puis changer
-# $Nom, $Publication et $Empreinte ci-dessous (l'empreinte est affichée sur la page de GitHub).
+# Nouvelle version : la compiler dans daygaa/FFmpeg-Builds (myboard.yml), la publier, puis changer epingle.json.
 
 param(
     [string[]] $Destination = @("src-tauri\target\release\ffmpeg"),
@@ -20,16 +21,12 @@ param(
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"   # la barre de progression ralentit beaucoup le téléchargement
 
-# Version épinglée : ffmpeg 8.1.3 (branche 8.1), variante « partagée » (ffmpeg et ffprobe partagent leurs DLL :
-# environ 200 Mo au lieu de 331 Mo pour la variante statique, même vitesse et mêmes encodeurs, mesuré le 12/11).
-$Publication = "autobuild-2026-11-11-12-39"
-$Nom = "ffmpeg-n8.1.3-35-gf1acb0a266-win64-gpl-shared-8.1"
-$Empreinte = "7098a8ad33754db0bc908b452dda45e424bc27f4b2afd0a896b658805d338abc"
-$Depot = "https://github.com/FFmpeg-Builds/FFmpeg-Builds"   # ancien nom : github.com/BtbN/FFmpeg-Builds
-$Commit = "f1acb0a2666c78d92688f4c3d2803a132f5590f6"
-$Url = "$Depot/releases/download/$Publication/$Nom.zip"
-
 $Workspace = Split-Path -Parent $PSScriptRoot
+$Pin = Get-Content -Raw -Encoding UTF8 (Join-Path $Workspace "src-tauri\ffmpeg-myboard\epingle.json") | ConvertFrom-Json
+$Nom = $Pin.nom
+$Empreinte = $Pin.empreinte
+$Url = "$($Pin.depot)/releases/download/$($Pin.publication)/$Nom.zip"
+
 $Cache = Join-Path $Workspace "src-tauri\target\ffmpeg-archive"
 New-Item -ItemType Directory -Force -Path $Cache | Out-Null
 
@@ -41,13 +38,13 @@ if ($Archive) {
 } else {
     $Zip = Join-Path $Cache "$Nom.zip"
     if (-not (Test-Path -LiteralPath $Zip)) {
-        Write-Host "Téléchargement de $Nom.zip (environ 86 Mo)…"
+        Write-Host ("Téléchargement de $Nom.zip (environ {0:N0} Mo)…" -f ($Pin.taille / 1MB))
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
         $Part = "$Zip.part"
         try {
             Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $Part
         } catch {
-            Write-Error "Téléchargement impossible ($Url) : $($_.Exception.Message). Si la version a été retirée, voir l'en-tête du script."
+            Write-Error "Téléchargement impossible ($Url) : $($_.Exception.Message)."
         }
         if ((Get-Sha256 $Part) -ne $Empreinte) {
             Remove-Item -LiteralPath $Part
@@ -76,30 +73,18 @@ if (-not ($Fichiers.Name -contains "ffmpeg.exe") -or -not ($Fichiers.Name -conta
     Write-Error "Archive inattendue : ffmpeg.exe ou ffprobe.exe manque dans $Bin."
 }
 
-$Source = @"
-ffmpeg fourni avec MyBoard
-==========================
+# SOURCE.txt : modèle commun (src-tauri\ffmpeg-myboard\SOURCE.txt), champs {nom}, {empreinte}… remplis par epingle.json.
+$Source = Get-Content -Raw -Encoding UTF8 (Join-Path $Workspace "src-tauri\ffmpeg-myboard\SOURCE.txt")
+foreach ($Champ in $Pin.PSObject.Properties) { $Source = $Source.Replace("{$($Champ.Name)}", [string]$Champ.Value) }
 
-Version : $Nom (ffmpeg 8.1.3, commit $Commit)
-Compilation : $Depot (publication $Publication, variante « gpl-shared »)
-Archive : $Url
-Empreinte SHA-256 de l'archive : $Empreinte
-
-Licence : ffmpeg est compilé ici avec des bibliothèques sous licence GPL (x264, x265…) ; l'ensemble est distribué sous
-la licence GNU GPL version 3 (texte complet : LICENSE.txt, dans ce dossier).
-
-Code source de cette version exacte :
-- ffmpeg : https://github.com/FFmpeg/FFmpeg/tree/$Commit
-  (dépôt officiel : https://git.ffmpeg.org/gitweb/ffmpeg.git/commit/$Commit)
-- scripts de compilation, avec la version de chaque bibliothèque utilisée : $Depot/tree/$Publication
-
-MyBoard lance ffmpeg et ffprobe seulement sur des fichiers du PC (aucune connexion réseau).
-"@
-
-# 4. Rangement : seuls les fichiers de ffmpeg sont remplacés dans chaque dossier « ffmpeg ».
+# 4. Rangement : dans chaque dossier « ffmpeg », les fichiers d'une version précédente de ffmpeg (exe, DLL, textes)
+#    sont d'abord retirés (sinon d'anciennes DLL resteraient à côté des nouvelles), puis la nouvelle version est copiée.
 foreach ($Dossier in $Destination) {
     $Cible = if ([IO.Path]::IsPathRooted($Dossier)) { $Dossier } else { Join-Path $Workspace $Dossier }
     New-Item -ItemType Directory -Force -Path $Cible | Out-Null
+    Get-ChildItem -LiteralPath $Cible -File |
+        Where-Object { $_.Name -match '^(ffmpeg|ffprobe|ffplay)\.exe$|^(avcodec|avdevice|avfilter|avformat|avutil|postproc|swresample|swscale)-\d+\.dll$|^(LICENSE|SOURCE)\.txt$' } |
+        Remove-Item -Force
     foreach ($F in $Fichiers) { Copy-Item -LiteralPath $F.FullName -Destination (Join-Path $Cible $F.Name) -Force }
     Copy-Item -LiteralPath $Licence -Destination (Join-Path $Cible "LICENSE.txt") -Force
     [IO.File]::WriteAllText((Join-Path $Cible "SOURCE.txt"), ($Source -replace "`r?`n", "`r`n"), (New-Object Text.UTF8Encoding $true))

@@ -1,10 +1,10 @@
 //! Recherche de ffmpeg / ffprobe sous Windows (IMP-48, IMP-49, D-012, D-070).
 //!
 //! La v8 cherchait ffmpeg avec une commande Linux (`which`) : introuvable sous Windows.
-//! Ordre (réponse Q1 du 12/11) : MYBOARD_FFMPEG (essais), puis le ffmpeg du PC (PATH et emplacements
-//! d'installation courants) s'il est complet (ffprobe et les encodeurs dont MyBoard se sert), puis la copie fournie
-//! dans le dossier `ffmpeg` à côté de myboard.exe, enfin un ffmpeg du PC incomplet (mieux que rien : miniatures et
-//! lecture). Chaque candidat est validé en le lançant, une fois par lancement ; tout reste sur le PC (GEN-01).
+//! Ordre (réponse Q1 du 12/11) : MYBOARD_FFMPEG (essais), puis le ffmpeg du PC (tous ceux du PATH, Q157 A, puis
+//! emplacements d'installation courants) s'il est complet (ffprobe et les encodeurs dont MyBoard se sert), puis la copie
+//! fournie dans le dossier `ffmpeg` à côté de myboard.exe (installateur IMP-77, pop-in IMP-96), enfin un ffmpeg du PC
+//! incomplet (mieux que rien : miniatures et lecture). Chaque candidat est validé en le lançant, une fois par lancement.
 //! Interrupteur d'essai MYBOARD_SANS_FFMPEG : `1` = aucun ffmpeg, `pc` = celui du PC ignoré (copie fournie seule).
 //! Version minimale (IMP-83, réponse Q4 A du 13/11) : 8.1 ; un ffmpeg du PC plus ancien compte comme incomplet (la copie
 //! fournie passe avant lui).
@@ -118,6 +118,23 @@ fn detect() -> Option<Ffmpeg> {
     bundled().and_then(|exe| validate(&exe, Source::Fourni)).or(partial)
 }
 
+/// Argument donné par l'installateur (IMP-77, IMP-83) : `myboard.exe --verifier-ffmpeg` ne lance pas l'application, il
+/// répond par son code de sortie : 0 si le ffmpeg du PC suffit (rien à copier), 1 sinon (copie sur mesure à installer).
+pub const CHECK_ARG: &str = "--verifier-ffmpeg";
+
+/// Le ffmpeg du PC est-il complet et assez récent ? Même règle que `detect` (IMP-83). Essais : MYBOARD_SANS_FFMPEG
+/// (`1` ou `pc`) fait comme s'il n'y en avait pas ; MYBOARD_FFMPEG joue le rôle du ffmpeg du PC.
+pub fn pc_is_enough() -> bool {
+    let switch = std::env::var("MYBOARD_SANS_FFMPEG").unwrap_or_default();
+    if switch.trim() == "1" || switch.trim().eq_ignore_ascii_case("pc") {
+        return false;
+    }
+    if let Some(exe) = custom() {
+        return validate(&exe, Source::Pc).is_some_and(|f| f.complete);
+    }
+    pc_candidates().iter().any(|exe| validate(exe, Source::Pc).is_some_and(|f| f.complete))
+}
+
 fn exe_name(base: &str) -> String {
     if cfg!(windows) { format!("{base}.exe") } else { base.to_string() }
 }
@@ -128,18 +145,28 @@ fn custom() -> Option<PathBuf> {
     Some(if custom.is_dir() { custom.join(exe_name("ffmpeg")) } else { custom })
 }
 
-/// Copie fournie : `ffmpeg\ffmpeg.exe` à côté de myboard.exe (scripts/fetch-ffmpeg.ps1).
+/// Copie fournie : `ffmpeg\ffmpeg.exe` à côté de myboard.exe (scripts/fetch-ffmpeg.ps1, installateur, pop-in d'IMP-96).
 fn bundled() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    Some(exe.parent()?.join("ffmpeg").join(exe_name("ffmpeg")))
+    Some(bundled_dir()?.join(exe_name("ffmpeg")))
 }
 
-/// ffmpeg du PC : PATH, puis emplacements d'installation courants sous Windows (chacun une seule fois).
+/// Dossier de la copie fournie : `ffmpeg` à côté de myboard.exe.
+pub fn bundled_dir() -> Option<PathBuf> {
+    Some(std::env::current_exe().ok()?.parent()?.join("ffmpeg"))
+}
+
+/// La copie fournie se lance, et elle est complète et assez récente (vérifiée après son installation, IMP-96).
+pub fn bundled_is_complete() -> bool {
+    bundled().and_then(|exe| validate(&exe, Source::Fourni)).is_some_and(|f| f.complete)
+}
+
+/// ffmpeg du PC : tous ceux du PATH, dans son ordre (réponse Q157 A : le premier peut être incomplet et un suivant
+/// complet, comme ceux de Gyan et de yt-dlp), puis emplacements d'installation courants sous Windows (chacun une fois).
 fn pc_candidates() -> Vec<PathBuf> {
     let mut list = Vec::new();
     let ffmpeg = exe_name("ffmpeg");
-    if let Ok(found) = which::which("ffmpeg") {
-        list.push(found);
+    if let Ok(found) = which::which_all("ffmpeg") {
+        list.extend(found);
     }
     if cfg!(windows) {
         for var in ["ProgramFiles", "ProgramFiles(x86)"] {

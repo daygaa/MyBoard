@@ -14,6 +14,7 @@ pub mod group_create;
 pub mod group_list;
 pub mod groups;
 pub mod ffmpeg;
+pub mod ffmpeg_install;
 pub mod decode;
 pub mod formats;
 pub mod fullscreen;
@@ -26,6 +27,7 @@ pub mod parents;
 pub mod paths;
 pub mod photos;
 pub mod prefs;
+pub mod relaunch;
 pub mod reserve;
 pub mod rule_moves;
 pub mod rule_preview;
@@ -82,6 +84,12 @@ pub struct AppState {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Installateur (IMP-77) : vérifie seulement le ffmpeg du PC, sans fenêtre ni données, et répond par le code de sortie.
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == ffmpeg::CHECK_ARG) {
+        std::process::exit(if ffmpeg::pc_is_enough() { 0 } else { 1 });
+    }
+    // Relance après l'installation de ffmpeg (IMP-96) : l'ancien MyBoard doit d'abord rendre le verrou de GEN-34.
+    relaunch::wait_previous();
     // Un seul MyBoard par bibliothèque (GEN-34) : un lancement sur une bibliothèque déjà ouverte confie ses fichiers
     // (double clic dans l'Explorateur, VIEW-61) au MyBoard déjà ouvert, qui passe au premier plan, et s'arrête là.
     let files = solo::instance::launch_files(std::env::args_os().skip(1));
@@ -151,6 +159,9 @@ pub fn run() {
             library::prioritize_thumbs,
             library::request_previews,
             library::ffmpeg_status,
+            ffmpeg_install::ffmpeg_offer,
+            ffmpeg_install::ffmpeg_install,
+            relaunch::relaunch_app,
             import::import_snapshot,
             import::sources::scan_paths,
             import::list::scan_lines,

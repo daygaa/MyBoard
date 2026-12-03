@@ -1,0 +1,19 @@
+ffmpeg de MyBoard (version sur mesure)
+======================================
+
+Version : {nom} (ffmpeg {version}, commit {commitFfmpeg})
+Compilation : {depot} (copie des scripts de BtbN/FFmpeg-Builds réglée pour MyBoard : seules les fonctions dont MyBoard
+se sert pour écrire, mais la lecture de tous les formats), sur les serveurs de GitHub : {compilation}
+Archive : {depot}/releases/download/{publication}/{nom}.zip
+Empreinte SHA-256 de l'archive : {empreinte}
+
+Licence : ffmpeg est compilé ici avec des bibliothèques sous licence GPL (x264, x265…) ; l'ensemble est distribué sous
+la licence GNU GPL version 3 (texte complet : LICENSE.txt, dans ce dossier).
+
+Code source de cette version exacte :
+- ffmpeg : https://github.com/FFmpeg/FFmpeg/tree/{commitFfmpeg}
+  (dépôt officiel : https://git.ffmpeg.org/gitweb/ffmpeg.git/commit/{commitFfmpeg})
+- scripts de compilation, avec la version de chaque bibliothèque utilisée et le réglage de MyBoard
+  (addins/myboard.sh, scripts.d/zz-myboard.sh) : {depot}/tree/{commitScripts}
+
+MyBoard lance ffmpeg et ffprobe seulement sur des fichiers du PC (aucune connexion réseau).

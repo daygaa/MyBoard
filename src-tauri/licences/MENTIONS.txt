@@ -1,0 +1,15 @@
+MyBoard — mentions des bibliothèques et programmes fournis
+=========================================================
+
+Code source de MyBoard (public) : https://github.com/daygaa/MyBoard
+
+rawler (lecture des photos RAW des appareils photo, compilé dans myboard.exe)
+- Licence : GNU LGPL version 2.1 (texte complet : LGPL-2.1.txt, dans ce dossier).
+- Version : 0.8.0 ; code source : https://github.com/dnglab/dnglab (dossier rawler), https://crates.io/crates/rawler
+- Le code source de MyBoard étant public, myboard.exe peut être recompilé avec une autre version de rawler.
+
+ffmpeg (dossier « ffmpeg » ; installé seulement si le PC n'a pas déjà un ffmpeg complet)
+- Licence : GNU GPL version 3 ; détails et code source : ffmpeg\LICENSE.txt et ffmpeg\SOURCE.txt.
+
+Les autres bibliothèques compilées dans myboard.exe ont des licences permissives (MIT, Apache 2.0, BSD…) ; leur liste
+complète est dans le code source de MyBoard (src-tauri/Cargo.lock).

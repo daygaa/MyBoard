@@ -1,0 +1,11 @@
+{
+  "version": "9.1",
+  "nom": "ffmpeg-n9.1-7-gb19b76de55-win64-gpl-shared-9.1-myboard",
+  "depot": "https://github.com/daygaa/FFmpeg-Builds",
+  "publication": "myboard-2026-12-03",
+  "empreinte": "9cbfae67eec3300e57e23acc7ae3fa8cc17b51fcb973a0a06370a16b6fa583db",
+  "taille": 29453687,
+  "commitFfmpeg": "b19b76de5528db185d0887a931957afbb16d3194",
+  "commitScripts": "e1a62293fa6cf3e9b7d1b3ac14078af3339fc68c",
+  "compilation": "https://github.com/daygaa/FFmpeg-Builds/actions/runs/47145555523"
+}

@@ -14,6 +14,7 @@ import { Header } from "@/components/layout/Header";
 import { TagJobBadge } from "@/components/layout/TagJobBadge";
 import { TitleBar } from "@/components/layout/TitleBar";
 import { DeleteFailedDialog } from "@/components/library/DeleteFailedDialog";
+import { FfmpegDialog } from "@/components/library/FfmpegDialog";
 import { LibraryPage } from "@/components/library/LibraryPage";
 import { MissingDialog } from "@/components/library/MissingDialog";
 import { OfflineBanner } from "@/components/library/OfflineBanner";
@@ -75,6 +76,8 @@ export function App() {
       <ImportReport />
       <RestoreDialog />
       <MissingDialog />
+      {/* ffmpeg introuvable : proposer celui de MyBoard (IMP-96). */}
+      <FfmpegDialog />
       {/* Avancement de la corbeille des tags en arrière-plan (TAGM-23). */}
       <TagJobBadge />
     </div>
