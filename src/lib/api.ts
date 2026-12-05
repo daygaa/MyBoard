@@ -505,6 +505,8 @@ export const api = {
    *  ajoutée (78.8). */
   soloGrow: (x: number, width: number, bands: [number, number][]) => invoke<void>("solo_grow", { x, width, bands }),
   prepareGif: (id: number) => invoke<{ path: string; direct: string | null }>("prepare_gif", { id }),
+  /** GIF d'au moins deux images ; sinon affiché comme une image fixe (VIEW-96). */
+  gifAnimated: (id: number) => invoke<boolean>("gif_animated", { id }),
   /** Sous-titres d'une vidéo (VIEW-52) : fichiers à côté, puis pistes intégrées. */
   videoSubtitles: (id: number) => invoke<SubTrack[]>("video_subtitles", { id }),
   /** Temps des images clés d'une vidéo (glissement du curseur, VIEW-55). */

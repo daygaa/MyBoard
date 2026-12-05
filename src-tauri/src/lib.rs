@@ -220,6 +220,7 @@ pub fn run() {
             media::picture::save_video_frame,
             media::picture::copy_gif_frame,
             media::gif::prepare_gif,
+            media::gif::gif_animated,
             media::subtitles::video_subtitles,
             media::keyframes::video_keyframes,
             media::passage::passage_audio,

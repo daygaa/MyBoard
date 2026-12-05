@@ -40,6 +40,7 @@ import { NotesButton } from "./NotesButton";
 import { isTyping, itemAt, useNeighbors, usePageAt } from "./navigation";
 import { removePrintHolder } from "./printMedia";
 import { useBottomBarVisible, useHeight, useIdle, useTypingIn } from "./useBottomBar";
+import { useStillGifs } from "./useGifVideo";
 import { idleClass, KEEP_SHOWN, ViewerChrome } from "./viewerChrome";
 
 const NAV_BUTTON =
@@ -84,8 +85,10 @@ function ViewerOverlay({ base }: { base: ListBase }) {
   const barVisible = useBottomBarVisible(barRef, shown);
   const [panel, setPanel] = useState<PanelMetrics>({ rise: 0, oneLine: 0, anchor: 0, height: 0 });
   const barHeight = panel.height;
-  // Média lu par le lecteur vidéo : vidéo, ou GIF animé (VIEW-54) : mêmes commandes, cachées de même (VIEW-33).
-  const hasPlayer = item?.kind === "video" || item?.ext === "gif";
+  // Média lu par le lecteur vidéo : vidéo, ou GIF animé (VIEW-54) : mêmes commandes, cachées de même (VIEW-33) ; pas un
+  // GIF reconnu comme fixe (VIEW-96).
+  const stillGif = useStillGifs((s) => item != null && s.hashes.has(item.hash));
+  const hasPlayer = item?.kind === "video" || (item?.ext === "gif" && !stillGif);
   const { idle, restart: restartIdle } = useIdle(shown && hasPlayer, KEEP_SHOWN);
   // Plein écran : barre du bas affichée (souris proche, message d'erreur, « Copié » d'un
   // raccourci VIEW-35, ou saisie d'un tag ; un bouton cliqué ne compte pas, VIEW-43).

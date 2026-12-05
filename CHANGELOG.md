@@ -3,6 +3,21 @@
 Format : une entrée par tâche livrée, la plus récente en haut. Les IDs renvoient à `docs/SPEC.md`.
 La colonne « Backup » renvoie au dossier `Backups/vX` correspondant.
 
+## Retouches R3 : bilan d'import, GIF à une image, fenêtre agrandie au lancement (05/12/2026) — Backup v175
+
+SPEC : SEL-13 `[~]`, IMP-103 `[~]`, IMP-104 `[~]`, IMP-105 `[~]`, VIEW-96 `[~]`, GEN-35 `[~]`.
+
+- Sélection multiple : texte « Terminer » descendu d'1 px.
+- Bilan d'import : le bouton devient « Supprimer les doublons du stockage » ; arrivé en bas de la liste des doublons,
+  la molette fait défiler le bilan (vers le haut, elle s'arrête en haut de la liste).
+- Bilan d'import : une vidéo convertie par MyBoard a l'icône « convertie » même quand un autre doublon a le même
+  contenu que son original au format de la version (ex. M4V converti en MP4, à côté d'un MP4 identique au M4V).
+- Visionneuse : un GIF d'une seule image s'affiche comme une image fixe, sans barre de lecture ni conversion.
+- Fenêtre agrandie au lancement : le bord haut n'est plus un bord de redimensionnement et le haut de la croix de
+  fermeture répond (petite fenêtre de Tauri restée en place).
+- Données d'essai : dossier `bilan-r3` (36 images en deux copies, deux vidéos identiques), recopié par « Remettre les
+  bases refonte à zéro ».
+
 ## Retouches R2 de l'installateur, croix « Terminer », base d'essai des formats (05/12/2026) — Backup v174
 
 SPEC : IMP-101 `[~]`, IMP-102 `[~]`, IMP-99 `[~]` (99.1), SEL-13 `[~]`, IMP-100 `[~]` ; D-094 complétée.

@@ -38,14 +38,14 @@ struct Candidate {
 }
 
 /// « photo_c » ou « photo_c (2) » → « photo ».
-fn base_of(stem: &str) -> Option<&str> {
+pub(super) fn base_of(stem: &str) -> Option<&str> {
     let stem = number_off(stem).unwrap_or(stem);
     let cut = stem.len().checked_sub(2)?;
     (cut > 0 && stem.get(cut..).is_some_and(|end| end.eq_ignore_ascii_case("_c"))).then(|| &stem[..cut])
 }
 
 /// « photo (1) » → « photo ».
-fn number_off(stem: &str) -> Option<&str> {
+pub(super) fn number_off(stem: &str) -> Option<&str> {
     match stem.strip_suffix(')').and_then(|s| s.rsplit_once(" (")) {
         Some((head, n)) if !head.is_empty() && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => Some(head),
         _ => None,

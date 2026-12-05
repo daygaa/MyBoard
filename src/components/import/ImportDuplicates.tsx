@@ -3,8 +3,9 @@
 // avant l'import), nom (bulle : son chemin ; icône de bibliothèque au bout pour le fichier du média), poids, boutons
 // Explorateur et application par défaut, case pour le supprimer. Au moins une case reste décochée par groupe ; cases
 // toutes décochées à l'ouverture. Clic droit sur la ligne : Copier le nom ‖ Afficher dans l'explorateur de fichiers ‖
-// Ouvrir avec l'application par défaut. « Supprimer les doublons » (confirmé, suppression définitive comme DEL-04)
-// efface les fichiers cochés ; les groupes réduits à un fichier disparaissent, puis la section quand il n'en reste plus.
+// Ouvrir avec l'application par défaut. « Supprimer les doublons du stockage » (nom d'IMP-103 ; confirmé, suppression
+// définitive comme DEL-04) efface les fichiers cochés ; les groupes réduits à un fichier disparaissent, puis la section
+// quand il n'en reste plus.
 // 2e tour (retours du 16/11) : liste plus haute (moitié de la fenêtre), bouton à droite ; une version faite par MyBoard se
 // coche aussi (Q43 A), avec son icône à droite de celle de la bibliothèque : compressée ou convertie (Q44 A).
 
@@ -23,6 +24,18 @@ import { ListThumb } from "./ListThumb";
 /** Groupes affichés, puis « Voir plus » (comme la liste avant l'import, IMP-11). */
 const STEP = 50;
 const ICON_BUTTON = "grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted-foreground transition hover:bg-secondary hover:text-foreground";
+
+/** Défilement de la liste (IMP-104, Q165 A) : vers le bas, arrivée en bas de la liste, la molette passe au bilan (le
+ *  navigateur le fait de lui-même) ; vers le haut, arrivée en haut de la liste, rien ne remonte : la molette est
+ *  arrêtée ici. Écouteur posé à la main : celui de React est « passif » et ne peut pas arrêter la molette. */
+function holdUpwardScroll(el: HTMLDivElement | null) {
+  if (!el) return;
+  const onWheel = (e: WheelEvent) => {
+    if (e.deltaY < 0 && el.scrollTop <= 0) e.preventDefault();
+  };
+  el.addEventListener("wheel", onWheel, { passive: false });
+  return () => el.removeEventListener("wheel", onWheel);
+}
 
 /** Nom d'un format dans une bulle : « PNG », « WebP », « JPG »… */
 function formatName(ext: string): string {
@@ -141,7 +154,7 @@ export function ImportDuplicates({ groups }: { groups: DupGroup[] }) {
       <p className="mb-1 text-[10px] font-semibold tracking-wider uppercase">
         Doublons trouvés ({formatNumber(groups.length)} {plural(groups.length, "groupe")}, {formatNumber(files)} fichiers)
       </p>
-      <div className="max-h-[50vh] overflow-y-auto overscroll-contain rounded-md border border-border bg-background/40 px-2">
+      <div ref={holdUpwardScroll} className="max-h-[50vh] overflow-y-auto rounded-md border border-border bg-background/40 px-2">
         <ul className="divide-y divide-border">
           {groups.slice(0, shown).map((g) => {
             const kept = g.files.filter((f) => !checked.has(f.path)).length;
@@ -183,7 +196,7 @@ export function ImportDuplicates({ groups }: { groups: DupGroup[] }) {
           className="border-rose-500/40 text-rose-300 hover:bg-rose-500/10 hover:text-rose-200"
         >
           {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
-          Supprimer les doublons
+          Supprimer les doublons du stockage
         </Button>
         {errors.map((e) => (
           <p key={e} className="mt-1 self-stretch text-xs text-rose-400 select-text">

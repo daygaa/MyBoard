@@ -10,6 +10,7 @@ import { api, THUMB, thumbUrl, type ListPage, type MediaItem } from "@/lib/api";
 import { previewReady } from "@/stores/previews";
 import { useViewer, type ListBase } from "@/stores/viewer";
 import { warm } from "./imageCache";
+import { checkGifAnimated } from "./useGifVideo";
 
 /** Requête de la page qui contient la position `index` : résultats de la bibliothèque, ou fichiers du dossier d'une
  *  visionneuse seule (VIEW-61). */
@@ -82,7 +83,12 @@ function usePreload() {
       void queryClient.ensureQueryData({ queryKey: ["media-detail", item.id], queryFn: () => api.mediaDetail(item.id) });
       // GIF voisins convertis d'avance pour le lecteur vidéo (VIEW-54) ; pas dans la visionneuse seule (VIEW-73,
       // réponse Q102 B du 22/11 : ouvrir un JPEG à côté d'un gros GIF lançait sa conversion, 13,5 s de processeur).
-      if (item.ext === "gif" && !solo) void api.prepareGif(item.id).catch(() => {});
+      // GIF d'une seule image : pas converti, montré comme une image à son arrivée (VIEW-96).
+      if (item.ext === "gif" && !solo) {
+        void checkGifAnimated(item.id, item.hash)
+          .then((moving) => (moving ? api.prepareGif(item.id) : undefined))
+          .catch(() => {});
+      }
     }
     // Le média affiché d'abord : sa copie est son image nette (ImageStage), puis 2 après et 1 avant.
     warm([current, ...neighbors]);

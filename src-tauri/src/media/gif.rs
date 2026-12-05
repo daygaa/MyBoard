@@ -89,10 +89,8 @@ pub struct GifVideo {
     direct: Option<String>,
 }
 
-/// Prépare la vidéo d'un GIF (convertie si elle ne l'est pas encore) ; renvoie ses adresses.
-#[tauri::command]
-pub async fn prepare_gif(state: State<'_, AppState>, id: i64) -> Result<GifVideo, String> {
-    // Numéro négatif : GIF hors bibliothèque d'une visionneuse seule (VIEW-61).
+/// Chemin et empreinte d'un GIF ; numéro négatif : GIF hors bibliothèque d'une visionneuse seule (VIEW-61).
+fn source(state: &AppState, id: i64) -> Result<(String, String), String> {
     let found: Option<(String, String)> = if id < 0 {
         crate::solo::loose_path(id).filter(|(_, ext, _)| ext == "gif").map(|(path, _, hash)| (path.to_string_lossy().into_owned(), hash))
     } else {
@@ -104,7 +102,28 @@ pub async fn prepare_gif(state: State<'_, AppState>, id: i64) -> Result<GifVideo
             .optional()
             .map_err(|e| e.to_string())?
     };
-    let (path, hash) = found.ok_or("GIF introuvable dans la bibliothèque.")?;
+    found.ok_or_else(|| "GIF introuvable dans la bibliothèque.".to_string())
+}
+
+/// Au moins deux images ? Le GIF est lu image par image, seulement jusqu'à la 2e (pas en entier : un GIF d'essai fait
+/// 71,8 Mo). Illisible ici : compté comme animé (lecteur vidéo, comme avant VIEW-96).
+fn animated(path: &Path) -> bool {
+    use image::AnimationDecoder;
+    let Ok(file) = std::fs::File::open(path) else { return true };
+    image::codecs::gif::GifDecoder::new(std::io::BufReader::new(file)).map_or(true, |d| d.into_frames().take(2).count() > 1)
+}
+
+/// GIF animé ? Un GIF d'une seule image est affiché comme une image fixe, sans barre de lecture (VIEW-96, Q167 A).
+#[tauri::command]
+pub async fn gif_animated(state: State<'_, AppState>, id: i64) -> Result<bool, String> {
+    let (path, _) = source(&state, id)?;
+    tauri::async_runtime::spawn_blocking(move || animated(Path::new(&path))).await.map_err(|e| e.to_string())
+}
+
+/// Prépare la vidéo d'un GIF (convertie si elle ne l'est pas encore) ; renvoie ses adresses.
+#[tauri::command]
+pub async fn prepare_gif(state: State<'_, AppState>, id: i64) -> Result<GifVideo, String> {
+    let (path, hash) = source(&state, id)?;
     let ff = state.thumbs.ffmpeg().cloned().ok_or("ffmpeg est introuvable.")?;
     let out = cached_video(&state.paths.root, &hash);
     // Visionneuse seule (numéro négatif) : tous les disques sont confiés ; sinon, seulement ceux des médias.

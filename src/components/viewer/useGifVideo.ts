@@ -9,10 +9,24 @@
 // VIEW-70, 21/11 (GIF de 71,8 Mo) : le GIF arrivait coupé à 2 Mo (7 images bouclées, protocol.rs) ; il est maintenant
 // lu directement sur le disque par la fenêtre, comme sa vidéo (une image clé par seconde : saut rapide, media/gif.rs),
 // et `media://` ne sert plus qu'en secours.
+// VIEW-96 (Q167 A) : un GIF d'une seule image n'est pas converti ; il est affiché comme une image fixe (`still`), et
+// retenu (`useStillGifs`) : la fois suivante, il est montré directement comme une image.
 
 import { useEffect, useRef, useState } from "react";
+import { create } from "zustand";
 
 import { api, gifVideoUrl } from "@/lib/api";
+
+/** GIF d'une seule image déjà reconnus, par empreinte (VIEW-96) : affichés directement comme des images ; la visionneuse
+ *  ne cache pas leurs commandes quand la souris ne bouge plus (comme pour une image, VIEW-33). */
+export const useStillGifs = create<{ hashes: ReadonlySet<string> }>(() => ({ hashes: new Set() }));
+
+/** GIF animé ? Un GIF d'une seule image est retenu dans `useStillGifs`. */
+export async function checkGifAnimated(id: number, hash: string): Promise<boolean> {
+  const moving = await api.gifAnimated(id);
+  if (!moving) useStillGifs.setState((s) => (s.hashes.has(hash) ? s : { hashes: new Set(s.hashes).add(hash) }));
+  return moving;
+}
 
 /** Avance donnée à la vidéo : le temps de se placer et d'afficher son image, pendant lequel le GIF continue
  *  (réglée sur mesure le 06/11 : avec 50 ms, la vidéo reprenait 16 à 44 ms trop loin). */
@@ -29,7 +43,7 @@ const SETTLE_FRAMES = 6;
  *  affichée par-dessus ; retirer un gros GIF à la même image ajoutait du travail à celle-ci. */
 const RELEASE_MS = 500;
 
-export function useGifVideo(mediaId: number, enabled: boolean) {
+export function useGifVideo(mediaId: number, hash: string, enabled: boolean) {
   const [src, setSrc] = useState<string | null>(null);
   /** Adresse de secours (`media://`) si la lecture directe échoue. */
   const spare = useRef<string | null>(null);
@@ -47,12 +61,19 @@ export function useGifVideo(mediaId: number, enabled: boolean) {
   /** Début de l'animation du GIF affiché (heure de la page). */
   const started = useRef(0);
 
+  /** GIF animé ? `null` : pas encore su (barre de lecture cachée jusque-là) ; `false` : GIF d'une seule image, affiché
+   *  comme une image fixe, sans barre de lecture ni vidéo (VIEW-96, Q167 A ; vérifié en quelques millisecondes). */
+  const [animated, setAnimated] = useState<boolean | null>(null);
+
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
-    api
-      .prepareGif(mediaId)
-      .then(({ path, direct }) => {
+    checkGifAnimated(mediaId, hash)
+      .then(async (moving) => {
+        if (cancelled) return;
+        setAnimated(moving);
+        if (!moving) return;
+        const { path, direct } = await api.prepareGif(mediaId);
         if (cancelled) return;
         spare.current = direct ? gifVideoUrl(path) : null;
         setSrc(direct ?? gifVideoUrl(path));
@@ -61,7 +82,7 @@ export function useGifVideo(mediaId: number, enabled: boolean) {
     return () => {
       cancelled = true;
     };
-  }, [enabled, mediaId]);
+  }, [enabled, mediaId, hash]);
 
   /** Infos de la vidéo lues : placée un peu plus loin que le GIF, lancée quand il y arrive, puis relais à sa 1re
    *  image (VIEW-70). GIF pas encore affiché : depuis le début, tout de suite. */
@@ -104,6 +125,10 @@ export function useGifVideo(mediaId: number, enabled: boolean) {
   return {
     src,
     failed,
+    /** GIF d'une seule image (VIEW-96). */
+    still: animated === false,
+    /** Réponse « animé ou non » attendue. */
+    checking: enabled && animated === null,
     ready,
     released,
     loop,

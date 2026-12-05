@@ -215,7 +215,8 @@ function SubtitlesMenu({ subs }: { subs: Subtitles }) {
 
 /** Lecteur d'un GIF (VIEW-54) : boucle à part (activée à chaque ouverture), pas de son, barre grisée tant que
  *  la vidéo n'a pas pris le relais. */
-export type GifControls = { loop: boolean; setLoop: (on: boolean) => void; ready: boolean };
+/** `checking` : GIF pas encore reconnu comme animé : barre cachée (VIEW-96). */
+export type GifControls = { loop: boolean; setLoop: (on: boolean) => void; ready: boolean; checking?: boolean };
 
 /** Écart entre la barre de lecture et le bas de la scène (ou le haut de la barre du bas) ; hauteur de la barre. */
 export const FLOAT_GAP = 24;
@@ -264,7 +265,7 @@ export function VideoControls({ videoRef, subs, gif, keyframes, timeOf, passing,
         // GIF pas encore pris en charge par la vidéo : barre grisée.
         gif && !gif.ready && "pointer-events-none opacity-50",
         // Mesurée mais pas montrée avant que la largeur de la visionneuse seule soit réglée (78.8).
-        soloWait && "invisible",
+        (soloWait || gif?.checking) && "invisible",
       )}
       // Glisse avec la barre du bas dépliée (VIEW-39), au même rythme qu'elle.
       style={{ bottom: bottomInset + FLOAT_GAP, transform: `translateY(${-lift}px)`, transition: "opacity 300ms ease, transform 200ms ease-out" }}

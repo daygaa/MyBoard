@@ -125,7 +125,7 @@ export function VideoStage({ item, onClose, fallback }: { item: MediaItem; onClo
     enabled: !isGif && !light,
     staleTime: Infinity,
   });
-  const gif = useGifVideo(item.id, isGif && !light);
+  const gif = useGifVideo(item.id, item.hash, isGif && !light);
   /** Passage abîmé (VIEW-67) : dernière image figée dans ce canevas, posé sur la vidéo. */
   const frozenRef = useRef<HTMLCanvasElement>(null);
   const damage = useDamagedPassage(item.id, videoRef, frozenRef, keyframes ?? NO_KEYFRAMES, !isGif);
@@ -222,10 +222,13 @@ export function VideoStage({ item, onClose, fallback }: { item: MediaItem; onClo
     return () => window.removeEventListener("keydown", onKey);
   }, [frame, showBadge, restartIdle]);
 
-  if (failed || gif.failed) return <>{fallback}</>;
+  // GIF d'une seule image : affiché comme une image fixe (VIEW-96).
+  if (failed || gif.failed || gif.still) return <>{fallback}</>;
   const transform = `translate(-50%, -50%) translate(${view.tx}px, ${view.ty}px) scale(${view.scale}) rotate(${turns * 90}deg)`;
   const transition = animate ? `transform ${ANIM_MS}ms ease-out` : undefined;
-  const gifControls = isGif ? { loop: gif.loop, setLoop: gif.setLoop, ready: gif.ready } : undefined;
+  // Barre cachée le temps de savoir si le GIF est animé (VIEW-96) ; pas pour un GIF arrivé pendant une rafale (barre
+  // déjà montrée, grisée).
+  const gifControls = isGif ? { loop: gif.loop, setLoop: gif.setLoop, ready: gif.ready, checking: gif.checking && !fromBurst } : undefined;
   // Miniature : carré recadré au centre (D-013), posé sur le carré central du média, comme pour les images.
   const side = Math.min(natural.w, natural.h);
   const thumb = fromBurst && !(isGif ? gifShown || gif.ready : painted) && item.thumbStatus === THUMB.ready && side > 0;

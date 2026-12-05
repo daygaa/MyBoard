@@ -124,7 +124,8 @@ function SelectionControls() {
       </button>
       <button type="button" onClick={stopSelection} title="Quitter la sélection multiple (Échap)" className={item}>
         <WideX className="h-3.5 w-3.5 translate-y-px" />
-        Terminer
+        {/* Texte descendu d'1 px lui aussi (SEL-13, retour du 05/12) : élément de la boîte flex, donc déplaçable. */}
+        <span className="translate-y-px">Terminer</span>
       </button>
       <button
         type="button"

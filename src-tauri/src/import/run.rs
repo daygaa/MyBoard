@@ -49,6 +49,8 @@ pub fn run_import(app: &AppHandle, files: Vec<ScanFile>, default_tags: Vec<NewTa
     // Doublons écartés et le média dont ils ont le contenu : groupes du bilan (IMP-91).
     let mut duplicates: Vec<(ScanFile, i64)> = Vec::new();
     let mut duplicate_groups = Vec::new();
+    // Versions faites ou gardées par cet import : média → extension de son original (icône du bilan, IMP-105).
+    let mut version_from: HashMap<i64, String> = HashMap::new();
     // Fichiers à effacer une fois leur lot validé : originaux remplacés (IMP-28), fichiers écartés d'une paire (IMP-64).
     let mut to_delete: Vec<PathBuf> = Vec::new();
     // Versions écrites depuis la dernière validation : elles sortent du journal une fois enregistrées (IMP-42).
@@ -189,6 +191,9 @@ pub fn run_import(app: &AppHandle, files: Vec<ScanFile>, default_tags: Vec<NewTa
                 // enregistré.
                 if let Some(written) = indexer.written.take() {
                     if outcome.is_ok() {
+                        if let Ok(Outcome::Imported(id) | Outcome::Updated(id)) = &outcome {
+                            version_from.insert(*id, file.ext.clone());
+                        }
                         unsaved.push(written.clone());
                         changes.written.push(written);
                     } else {
@@ -244,6 +249,9 @@ pub fn run_import(app: &AppHandle, files: Vec<ScanFile>, default_tags: Vec<NewTa
                         && let Some(pair) = pair
                     {
                         remember_original(&conn, *id, &pair.original)?;
+                        if let Some(ext) = pair.original.extension() {
+                            version_from.insert(*id, ext.to_string_lossy().into_owned());
+                        }
                     }
                     if reserve::has_kept(&conn, *id)? {
                         found.push(*id);
@@ -281,7 +289,7 @@ pub fn run_import(app: &AppHandle, files: Vec<ScanFile>, default_tags: Vec<NewTa
             state.deletion.wake();
         } else {
             restorable = reserve::candidates(&conn, &found)?;
-            duplicate_groups = super::dups::groups(&conn, &duplicates)?;
+            duplicate_groups = super::dups::groups(&conn, &duplicates, &version_from)?;
         }
         Ok(())
     })()

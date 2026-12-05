@@ -19,6 +19,7 @@ import { shownAsImage } from "./imageCache";
 import { ImageStage } from "./ImageStage";
 import { LostStage } from "./LostStage";
 import { VideoStage } from "./VideoStage";
+import { useStillGifs } from "./useGifVideo";
 import { OpenExternally } from "./OpenExternally";
 import { Centered } from "./UnreadableCard";
 
@@ -63,6 +64,8 @@ function AudioStage({ item, onClose }: { item: MediaItem; onClose: () => void })
 
 /** `opening` : média ouvert depuis la grille, aucune flèche encore (image : original demandé aussitôt, VIEW-53). */
 export function MediaStage({ item, onClose, opening }: { item: MediaItem; onClose: () => void; opening: boolean }) {
+  // GIF d'une seule image déjà reconnu : comme une image (VIEW-96).
+  const stillGif = useStillGifs((s) => s.hashes.has(item.hash));
   // Fichier vérifié à l'ouverture (VIEW-65, LIB-19), et de nouveau en le quittant (fermeture, autre média ; réponse
   // Q139 A du 30/11) : un programme qui écrit en retard (Photos de Windows : ~2 s après le dernier Ctrl+R) a pu le
   // changer pendant qu'il était ouvert ; sa fiche et sa miniature sont alors remises à jour pour le retour à la grille.
@@ -85,8 +88,9 @@ export function MediaStage({ item, onClose, opening }: { item: MediaItem; onClos
     };
   }, [item.id, item.offline]);
   if (item.missing || item.offline) return <LostStage key={item.id} item={item} onClose={onClose} />;
-  // GIF animé : lecteur vidéo (VIEW-54) ; s'il ne peut pas être converti (ffmpeg absent…), comme une image.
-  if (item.kind === "image" && item.ext === "gif") return <VideoStage item={item} onClose={onClose} fallback={<ImageStage item={item} onClose={onClose} />} />;
+  // GIF animé : lecteur vidéo (VIEW-54) ; s'il ne peut pas être converti (ffmpeg absent…) ou s'il n'a qu'une image
+  // (VIEW-96), comme une image.
+  if (item.kind === "image" && item.ext === "gif" && !stillGif) return <VideoStage item={item} onClose={onClose} fallback={<ImageStage item={item} onClose={onClose} />} />;
   if (shownAsImage(item)) return <ImageStage item={item} onClose={onClose} opening={opening} />;
   if (item.kind === "video") {
     const unplayable = (

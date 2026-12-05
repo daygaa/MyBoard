@@ -86,9 +86,26 @@ fn compressed_name(path: &str) -> bool {
     stem.ends_with("_c")
 }
 
+/// Noms possibles de l'original d'une version (sans extension, en minuscules), du plus sûr au moins sûr :
+/// « photo_c (1) » → « photo » ; « photo (1)_c » → « photo (1) » ; convertie « photo (1) » (nom pris) → « photo (1) »,
+/// puis « photo » (IMP-105).
+fn original_stems(version: &str) -> Vec<String> {
+    let stem = stem_of(version);
+    if let Some(base) = super::pairs::base_of(&stem) {
+        return vec![base.to_owned()];
+    }
+    let head = super::pairs::number_off(&stem).map(str::to_owned);
+    std::iter::once(stem).chain(head).collect()
+}
+
+fn stem_of(path: &str) -> String {
+    Path::new(path).file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default()
+}
+
 /// Groupes de l'import qui se termine, dans l'ordre où leurs doublons ont été trouvés. `found` : chaque doublon et le
-/// média dont il a le contenu.
-pub fn groups(conn: &Connection, found: &[(ScanFile, i64)]) -> rusqlite::Result<Vec<DupGroup>> {
+/// média dont il a le contenu ; `version_from` : versions faites ou gardées par cet import, avec l'extension de leur
+/// original (IMP-105).
+pub fn groups(conn: &Connection, found: &[(ScanFile, i64)], version_from: &HashMap<i64, String>) -> rusqlite::Result<Vec<DupGroup>> {
     let mut order: Vec<i64> = Vec::new();
     let mut copies: HashMap<i64, Vec<&ScanFile>> = HashMap::new();
     for (file, media) in found {
@@ -119,8 +136,13 @@ pub fn groups(conn: &Connection, found: &[(ScanFile, i64)]) -> rusqlite::Result<
             }
         }
         if version {
-            // Format de l'original comparé à celui de la version ; sans original dans le groupe, le nom le dit.
-            let from = files.iter().find(|f| f.original).map(|f| f.ext.clone());
+            // Format de l'original comparé à celui de la version ; sans original connu, le nom le dit.
+            // IMP-105 : le groupe ne contient pas l'original qui a servi à faire la version, seulement les fichiers
+            // écartés ; l'un d'eux peut avoir le même contenu au format de la version (« fmt-mp4.mp4 », identique à
+            // « fmt-m4v.m4v », pour « fmt-m4v.mp4 ») : version faite par cet import, l'original est connu ; faite avant,
+            // l'original du groupe au même nom passe avant les autres.
+            let named = || original_stems(&path).into_iter().find_map(|s| files.iter().find(|f| f.original && stem_of(&f.path) == s));
+            let from = version_from.get(&media).cloned().or_else(|| named().or_else(|| files.iter().find(|f| f.original)).map(|f| f.ext.clone()));
             let converted = match &from {
                 Some(o) => family(o) != family(&ext),
                 None => !compressed_name(&path),
@@ -342,4 +364,18 @@ fn known(state: &AppState, path: &str) -> Result<(), String> {
 pub async fn open_import_file(state: State<'_, AppState>, path: String) -> Result<(), String> {
     known(&state, &path)?;
     opener::open(&path).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::original_stems;
+
+    #[test]
+    fn noms_de_l_original() {
+        assert_eq!(original_stems(r"C:\a\fmt-m4v.mp4"), ["fmt-m4v"]);
+        assert_eq!(original_stems(r"C:\a\Photo_c.jpg"), ["photo"]);
+        assert_eq!(original_stems(r"C:\a\photo_c (2).webp"), ["photo"]);
+        assert_eq!(original_stems(r"C:\a\photo (1)_c.jpg"), ["photo (1)"]);
+        assert_eq!(original_stems(r"C:\a\photo (1).webp"), ["photo (1)", "photo"]);
+    }
 }
