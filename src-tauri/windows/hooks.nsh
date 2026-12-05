@@ -27,9 +27,18 @@
 ; Langue de l'installateur et du désinstallateur (IMP-99) : français si Windows est en français (toutes ses variantes :
 ; France, Belgique, Canada, Suisse…), anglais sinon ; jamais de fenêtre de choix. Remplace le choix de NSIS, qui ne
 ; reconnaît que le français de France et, dans le désinstallateur, ouvrirait une fenêtre de choix de la langue.
+; Essai seulement (IMP-99, 99.1) : la variable MYBOARD_LANGUE_INSTALLATEUR (en / fr) force la langue ; héritée par le
+; désinstallateur que l'installateur lance (lanceurs « Installer / Désinstaller MyBoard en anglais » de MyBoard-test).
 !macro MYBOARD_LANGUE
   Push $0
-  System::Call 'kernel32::GetUserDefaultUILanguage() i .r0'
+  ReadEnvStr $0 MYBOARD_LANGUE_INSTALLATEUR
+  ${If} $0 == "en"
+    StrCpy $0 9 ; LANG_ENGLISH (0x09)
+  ${ElseIf} $0 == "fr"
+    StrCpy $0 12
+  ${Else}
+    System::Call 'kernel32::GetUserDefaultUILanguage() i .r0'
+  ${EndIf}
   IntOp $0 $0 & 1023 ; langue principale (0x3FF), sans la variante du pays
   ${If} $0 = 12 ; LANG_FRENCH (0x0C)
     StrCpy $LANGUAGE ${LANG_FRENCH}

@@ -108,7 +108,11 @@ Depuis le Workspace (Rust : `cargo` est dans `%USERPROFILE%\.cargo\bin`) :
 - `MYBOARD_FFMPEG` — chemin de ffmpeg (dossier ou `.exe`) pour les essais : pris avant tout autre (IMP-49).
 - `MYBOARD_SANS_FFMPEG` (tests uniquement, IMP-49) — `1` : MyBoard fait comme si ffmpeg était absent ; `pc` : le
   ffmpeg du PC est ignoré (seule la copie fournie sert). Vaut aussi pour `--verifier-ffmpeg` (installateur). Gardé
-  jusqu'à la validation d'IMP-96 (réponse Q155 A), puis à retirer.
+  jusqu'à la validation d'IMP-77 et d'IMP-81 (réponses Q155 A, Q163 A), puis à retirer avec les lanceurs qui s'en
+  servent.
+- `MYBOARD_LANGUE_INSTALLATEUR` (tests uniquement, IMP-99) — `en` / `fr` : force la langue de l'installateur et du
+  désinstallateur (sinon : français si Windows est en français, anglais sinon) ; lue par `MYBOARD_LANGUE` de
+  `src-tauri\windows\hooks.nsh`.
 - `WEBVIEW2_USER_DATA_FOLDER` / `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` — profil WebView2
   séparé et port de débogage (pilotage et captures pendant les tests). Cette variable REMPLACE les réglages du moteur
   de `tauri.conf.json` : toujours les redonner.

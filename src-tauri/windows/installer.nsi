@@ -396,6 +396,14 @@ Function PageLeaveReinstall
       Delete "$4\uninstall.exe"
       RMDir "$4"
     ${EndIf}
+
+    ; MyBoard (IMP-101) : « Désinstaller MyBoard » (même version) : l'installateur se ferme une fois la
+    ; désinstallation finie, au lieu de continuer vers l'installation. « Désinstaller avant d'installer » (autre
+    ; version) : l'installation continue.
+    ${If} $WixMode <> 1
+    ${AndIf} $R0 = 0
+      Quit
+    ${EndIf}
   reinst_done:
 FunctionEnd
 

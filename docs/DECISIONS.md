@@ -2245,7 +2245,10 @@ outils de test vivaient dans un dossier temporaire qui change à chaque session,
   choisi par `MYBOARD_DATA_DIR` ; l'installateur passe `/GARDER` au désinstallateur pour une mise à jour ou un retour
   en arrière : 2e case cachée) ; `uninstall.exe` et le dossier effacés après le désinstallateur lancé sur place par
   l'installateur (IMP-98). Les variables d'essai `MYBOARD_FFMPEG` et `MYBOARD_SANS_FFMPEG` sont retirées de
-  l'installateur après la recherche de ffmpeg (IMP-77, 77.1) : le MyBoard lancé à la fin en hériterait.
+  l'installateur après la recherche de ffmpeg (IMP-77, 77.1) : le MyBoard lancé à la fin en hériterait. Retouches R2
+  (05/12) : après « Désinstaller MyBoard » (même version), l'installateur se ferme (`Quit`, IMP-101) ; textes
+  français de Tauri recopiés et corrigés dans `src-tauri/windows/French.nsh` (`customLanguageFiles`, IMP-102,
+  Q162 A : à recopier aussi si Tauri change de version) ; variable d'essai `MYBOARD_LANGUE_INSTALLATEUR` (99.1).
 - ffmpeg sur mesure (IMP-81) DANS l'installateur, jamais téléchargé par lui (un .exe qui télécharge depuis un dépôt
   inconnu paraîtrait suspect) ; copié seulement si le PC n'a pas de ffmpeg complet. La décision est prise par
   `myboard.exe --verifier-ffmpeg` (code de sortie 0 : le ffmpeg du PC suffit), lancé par le crochet

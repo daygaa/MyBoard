@@ -3,6 +3,16 @@
 Format : une entrée par tâche livrée, la plus récente en haut. Les IDs renvoient à `docs/SPEC.md`.
 La colonne « Backup » renvoie au dossier `Backups/vX` correspondant.
 
+## Retouches R2 de l'installateur, croix « Terminer », base d'essai des formats (05/12/2026) — Backup v174
+
+SPEC : IMP-101 `[~]`, IMP-102 `[~]`, IMP-99 `[~]` (99.1), SEL-13 `[~]`, IMP-100 `[~]` ; D-094 complétée.
+
+- Après « Désinstaller MyBoard » depuis l'installateur, la fenêtre de l'installateur se ferme.
+- Fautes des textes français de l'installateur corrigées (« Déjà installé », « continuer », « s'exécuter »).
+- Lanceurs d'essai pour voir l'installateur et le désinstallateur en anglais.
+- Sélection multiple : croix de « Terminer » descendue d'1 px.
+- Base d'essai de tous les formats (137 fichiers), à importer avec le MyBoard installé et son ffmpeg.
+
 ## Retouches de l'installateur (R1 du lot IMP-77), croix « Terminer » (03/12/2026) — Backup v173
 
 SPEC : IMP-77 `[~]`, IMP-97 `[~]`, IMP-98 `[~]`, IMP-99 `[~]`, SEL-13 `[~]` ; D-094 complétée.

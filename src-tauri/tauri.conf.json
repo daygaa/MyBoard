@@ -51,6 +51,7 @@
         "installerHooks": "windows/hooks.nsh",
         "installMode": "currentUser",
         "languages": ["English", "French"],
+        "customLanguageFiles": { "French": "windows/French.nsh" },
         "displayLanguageSelector": false
       }
     }
