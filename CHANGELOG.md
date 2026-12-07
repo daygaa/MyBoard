@@ -3,6 +3,16 @@
 Format : une entrée par tâche livrée, la plus récente en haut. Les IDs renvoient à `docs/SPEC.md`.
 La colonne « Backup » renvoie au dossier `Backups/vX` correspondant.
 
+## Essai d'IMP-83 et nettoyage des données d'essai (07/12/2026) — Backup v177
+
+SPEC : IMP-49, IMP-100 `[x]` (validés par l'utilisateur) ; IMP-83 `[~]` (test concluant) ; DEV-11 `[~]` (nouveau).
+
+- Essai du contrôle de version de ffmpeg : lanceur « Installer MyBoard - cas 4 » avec un ffmpeg officiel complet mais
+  trop ancien (7.1.1) ; l'installateur copie bien le ffmpeg de MyBoard. Lanceur et ffmpeg d'essai retirés après le test.
+- Dossier des données d'essai nettoyé : 6 lanceurs dont les points sont validés mis à la corbeille ; 8 dossiers
+  anciens déplacés dans les archives. Le réglage d'essai `MYBOARD_SANS_FFMPEG` est gardé jusqu'aux tests de
+  l'installateur final.
+
 ## Retouches R4 : croix « Terminer », molette du bilan d'import (07/12/2026) — Backup v176
 
 SPEC : GEN-35, VIEW-96, IMP-103, IMP-105 `[x]` (validés par l'utilisateur) ; SEL-13 `[~]`, IMP-104 `[~]` ; D-045
