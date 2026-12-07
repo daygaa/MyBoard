@@ -970,6 +970,14 @@ toute façon pas, et les listes des pop-ins et des menus sont hors de cette zone
 quittée par une loupe est notée dans l'étape du gestionnaire (`tagsProches`, `lib/historySteps.ts`), sur le
 modèle de la visionneuse (D-044).
 
+**Complément du 07/12/2026 (IMP-104).** Quand une liste doit au contraire passer la main à la zone qui la contient
+(liste des doublons du bilan d'import, arrivée en bas), le moteur ne le fait pas au milieu d'une suite de crans :
+il reste accroché à la liste (même règle : 500 ms sans cran ou 10 px de souris). MyBoard fait donc lui-même
+défiler la zone qui contient la liste (`holdUpwardScroll`, `ImportDuplicates.tsx`) : courbe en cloche calculée
+d'après le temps, comme un cran natif, et arrêt dès que la zone est défilée autrement. Seul le premier cran d'une
+suite peut être annulé par la page ; les suivants ne le peuvent plus, mais le moteur, accroché à la liste arrivée
+en bas, ne fait alors rien de lui-même.
+
 ## D-046 — Haut de page fixe et onglet des règles à la hauteur de la fenêtre (26/10/2026)
 
 **Pourquoi.** Retour T3, points TAGM-15.3 et AUT.5 : le haut du gestionnaire de tags (jusqu'aux titres des

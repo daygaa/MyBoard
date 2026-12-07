@@ -25,16 +25,111 @@ import { ListThumb } from "./ListThumb";
 const STEP = 50;
 const ICON_BUTTON = "grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted-foreground transition hover:bg-secondary hover:text-foreground";
 
-/** Défilement de la liste (IMP-104, Q165 A) : vers le bas, arrivée en bas de la liste, la molette passe au bilan (le
- *  navigateur le fait de lui-même) ; vers le haut, arrivée en haut de la liste, rien ne remonte : la molette est
- *  arrêtée ici. Écouteur posé à la main : celui de React est « passif » et ne peut pas arrêter la molette. */
+/** Plus proche parent qui défile (la pop-in du bilan). */
+function scrollParent(el: HTMLElement): HTMLElement | null {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const o = getComputedStyle(p).overflowY;
+    if ((o === "auto" || o === "scroll") && p.scrollHeight > p.clientHeight) return p;
+  }
+  return null;
+}
+
+/** Défilement de la liste (IMP-104, Q165 A) : vers le bas, arrivée en bas de la liste, la molette passe au bilan ;
+ *  vers le haut, arrivée en haut de la liste, rien ne remonte : la molette est arrêtée ici. Le passage au bilan est
+ *  fait ici, à la main (retour du 07/12) : le moteur de WebView2 reste accroché à la liste pendant toute une suite de
+ *  crans (elle ne finit qu'après 500 ms sans cran ou 10 px de déplacement de la souris, D-045) ; il ne passait donc au
+ *  bilan qu'après un mouvement de la souris. Le bilan descend comme un cran natif : courbe en cloche (départ et
+ *  arrivée en douceur, un cran de 100 px en 190 ms) ; quand les crans s'enchaînent, chaque cran repart de la position
+ *  et de la vitesse du moment (raccord sans à-coup, sans dépasser la cible). La position est calculée d'après le temps
+ *  (le navigateur arrondit `scrollTop` au pixel) et finit pile sur la cible. MyBoard s'efface dès que le bilan est
+ *  défilé autrement (molette hors de la liste, clic sur la barre de défilement). Écouteur posé à la main : celui de
+ *  React est « passif » et ne peut pas arrêter la molette. */
+const GLIDE_MS = 190;
 function holdUpwardScroll(el: HTMLDivElement | null) {
   if (!el) return;
+  let box: HTMLElement | null = null;
+  // Segment en cours (courbe de Hermite) : de `p0` (vitesse `v0`, px/ms) à `p1` (vitesse nulle), parti à `t0`.
+  let p0 = 0;
+  let v0 = 0;
+  let p1 = 0;
+  let t0 = 0;
+  let seen = 0; // `scrollTop` relu après notre dernière écriture
+  let frame = 0;
+  const at = (now: number) => {
+    const s = Math.min(1, Math.max(0, (now - t0) / GLIDE_MS));
+    const s2 = s * s;
+    const s3 = s2 * s;
+    const p = (2 * s3 - 3 * s2 + 1) * p0 + (s3 - 2 * s2 + s) * GLIDE_MS * v0 + (3 * s2 - 2 * s3) * p1;
+    const v = ((6 * s2 - 6 * s) * p0 + (3 * s2 - 4 * s + 1) * GLIDE_MS * v0 + (6 * s - 6 * s2) * p1) / GLIDE_MS;
+    return { p, v, end: s >= 1 };
+  };
+  const stop = () => {
+    cancelAnimationFrame(frame);
+    frame = 0;
+  };
+  const step = (now: number) => {
+    if (!box || Math.abs(box.scrollTop - seen) > 1) {
+      frame = 0; // le bilan a bougé autrement : on le laisse faire
+      return;
+    }
+    const { p, end } = at(now);
+    box.scrollTop = end ? p1 : p;
+    seen = box.scrollTop;
+    frame = end ? 0 : requestAnimationFrame(step);
+  };
+  // Molette sur le bilan hors de la liste, ou clic (barre de défilement) : MyBoard arrête aussitôt sa descente.
+  const onOuterWheel = (e: WheelEvent) => {
+    if (frame && !el.contains(e.target as Node)) stop();
+  };
+  const onOuterPointer = () => {
+    if (frame) stop();
+  };
+  const attach = (outer: HTMLElement) => {
+    if (box === outer) return;
+    detach();
+    box = outer;
+    outer.addEventListener("wheel", onOuterWheel, { passive: true });
+    outer.addEventListener("pointerdown", onOuterPointer);
+  };
+  const detach = () => {
+    stop();
+    box?.removeEventListener("wheel", onOuterWheel);
+    box?.removeEventListener("pointerdown", onOuterPointer);
+    box = null;
+  };
   const onWheel = (e: WheelEvent) => {
-    if (e.deltaY < 0 && el.scrollTop <= 0) e.preventDefault();
+    if (e.deltaY < 0) {
+      if (el.scrollTop <= 0 && e.cancelable) e.preventDefault();
+      return;
+    }
+    if (e.deltaY === 0 || el.scrollTop + el.clientHeight < el.scrollHeight - 1) return;
+    if (e.cancelable) e.preventDefault();
+    const outer = scrollParent(el);
+    if (!outer) return;
+    attach(outer);
+    const dy = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaMode === 2 ? e.deltaY * outer.clientHeight : e.deltaY;
+    const now = performance.now();
+    let p = outer.scrollTop;
+    let v = 0;
+    if (frame) ({ p, v } = at(now));
+    const goal = Math.min(outer.scrollHeight - outer.clientHeight, (frame ? p1 : p) + dy);
+    // Bas du bilan déjà visé : la courbe en cours n'est pas relancée (sinon chaque cran étalait la fin sur 190 ms).
+    if (goal - p < 0.5 || (frame && goal - p1 < 0.5)) return;
+    // Vitesse de départ bornée : la courbe ne dépasse jamais la cible (pas de retour en arrière).
+    p0 = p;
+    v0 = Math.min(Math.max(0, v), (3 * (goal - p)) / GLIDE_MS);
+    p1 = goal;
+    t0 = now;
+    if (!frame) {
+      seen = outer.scrollTop;
+      frame = requestAnimationFrame(step);
+    }
   };
   el.addEventListener("wheel", onWheel, { passive: false });
-  return () => el.removeEventListener("wheel", onWheel);
+  return () => {
+    el.removeEventListener("wheel", onWheel);
+    detach();
+  };
 }
 
 /** Nom d'un format dans une bulle : « PNG », « WebP », « JPG »… */

@@ -22,9 +22,9 @@ const SEGMENT_OFF = "text-muted-foreground hover:text-foreground";
 
 /** Croix de « Terminer » (SEL-13) : celle de lucide (`X`, branches de 6 à 18) agrandie d'une unité à chaque bout
  *  (4 à 20) ; à 14 px, ≈ 1 px de plus de chaque côté : elle a la hauteur des cases de « Tout » et « Aucun » (12 px
- *  avec le dégradé) au lieu de 10, et son bas ne s'arrête plus au-dessus de la ligne du texte. Descendue d'1 px
- *  (`translate-y-px`, réponse Q161 A) : même milieu que les cases, mais son trait, concentré au centre, la faisait
- *  paraître plus haute que le texte « Terminer », surtout en minuscules. */
+ *  avec le dégradé) au lieu de 10, et son bas ne s'arrête plus au-dessus de la ligne du texte. Croix et texte
+ *  « Terminer » restent alignés au pixel près sur « Tout » et « Aucun » : les décalages d'1 px essayés en v174 et
+ *  v175 ont été retirés (retour du 07/12 : l'écart se voyait contre le bord bas de la barre). */
 const WideX = createLucideIcon("wide-x", [
   ["path", { d: "M20 4 4 20", key: "a" }],
   ["path", { d: "m4 4 16 16", key: "b" }],
@@ -123,9 +123,8 @@ function SelectionControls() {
         Aucun
       </button>
       <button type="button" onClick={stopSelection} title="Quitter la sélection multiple (Échap)" className={item}>
-        <WideX className="h-3.5 w-3.5 translate-y-px" />
-        {/* Texte descendu d'1 px lui aussi (SEL-13, retour du 05/12) : élément de la boîte flex, donc déplaçable. */}
-        <span className="translate-y-px">Terminer</span>
+        <WideX className="h-3.5 w-3.5" />
+        Terminer
       </button>
       <button
         type="button"

@@ -3,6 +3,16 @@
 Format : une entrée par tâche livrée, la plus récente en haut. Les IDs renvoient à `docs/SPEC.md`.
 La colonne « Backup » renvoie au dossier `Backups/vX` correspondant.
 
+## Retouches R4 : croix « Terminer », molette du bilan d'import (07/12/2026) — Backup v176
+
+SPEC : GEN-35, VIEW-96, IMP-103, IMP-105 `[x]` (validés par l'utilisateur) ; SEL-13 `[~]`, IMP-104 `[~]` ; D-045
+complétée.
+
+- Sélection multiple : croix et texte « Terminer » de nouveau alignés au pixel près sur « Tout » et « Aucun »
+  (décalages d'1 px retirés), croix agrandie gardée.
+- Bilan d'import : arrivée en bas de la liste des doublons, la molette fait descendre le bilan tout de suite, sans
+  bouger la souris, même avec une molette en roue libre ; descente douce, comme un cran normal.
+
 ## Retouches R3 : bilan d'import, GIF à une image, fenêtre agrandie au lancement (05/12/2026) — Backup v175
 
 SPEC : SEL-13 `[~]`, IMP-103 `[~]`, IMP-104 `[~]`, IMP-105 `[~]`, VIEW-96 `[~]`, GEN-35 `[~]`.
